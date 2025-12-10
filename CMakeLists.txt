@@ -9,11 +9,18 @@ add_definitions(-DGLEW_STATIC)
 # Automatically find all source and header files
 file(GLOB_RECURSE SOURCES 
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/character/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
 )
 
 file(GLOB_RECURSE HEADERS 
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/character/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.h"
+
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
 )
 
@@ -23,6 +30,8 @@ add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 # Include directories
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/character
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vendor
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vendor/imgui
     ${CMAKE_CURRENT_SOURCE_DIR}/dep/glfw/include
