@@ -1,29 +1,100 @@
 #include "Renderer.h"
 #include "imgui/imgui.h"
 #include <filesystem>
+#include "NetworkManager.h"
+#include "Grass.h"  // Add this
+class GrassManager;
 
 void Renderer::Init() {
     std::cout << "Current working directory: " << std::filesystem::current_path() << std::endl;
     glEnable(GL_TEXTURE_2D);
     glEnable(GL_DEPTH_TEST);
-    
+
     character = new Character();
     character->Init();
     character->SetState(CharacterState::Idle);
     character->worldPosition = glm::vec3(0.0f, 30.0f, 0.0f);
     characterShader = new Shader("../src/res/shaders/character.shader");
 
-    // Surface at orign
-    surface = new Surface();
-    surface->Init();
-    surfaceShader = new Shader("../src/res/shaders/character.shader");
+    // Initialize terrain
+    terrain = new Terrain();
+    terrain->Init(32.0f, 33);
+    terrain->SetNoiseParams(0.02f, 4.0f);
+    terrain->SetHillParams(0.005f, 30.0f, 2.0f);
+    terrain->SetWaterParams(-20.0f, 3.0f);
+    
+    water = new Water();
+    water->Init(-20.0f, 512.0f);
+    
+    // Initialize grass system
+    grassManager = new GrassManager();
+    grassManager->Init(40.0f); // 40x40 = 1600 grass blades per chunk
+    
+    terrainShader = new Shader("../src/res/shaders/terrain.shader"); 
+    grassShader = new Shader("../src/res/shaders/grass.shader");  // Add grass shader
+    waterShader = new Shader("../src/res/shaders/water.shader");
     
     camera.setCameraPos(glm::vec3(10.0f, 5.0f, 30.0f));
+    sky.Init();
+    skyShader = new Shader("../src/res/shaders/sky.shader");
     
     std::cout << "Scene centered at origin (0, 0, 0)" << std::endl;
+    std::cout << "Terrain system initialized" << std::endl;
+    std::cout << "Grass system initialized" << std::endl;
     std::cout << "Character at: " << character->worldPosition.x << ", " 
               << character->worldPosition.y << ", " << character->worldPosition.z << std::endl;
-    std::cout << "Surface at: (0, -0.5, 0)" << std::endl;
+
+    // Set up network packet callback
+    NetworkManager::Get().SetPacketCallback([this](const PacketHeader* header, const unsigned char* data) {
+        this->OnNetworkPacket(header, data);
+    });
+}
+
+void Renderer::OnNetworkPacket(const PacketHeader* header, const unsigned char* data) {
+    if (header->type == PacketType::POSITION_UPDATE) {
+        const PositionPacket* pkt = (const PositionPacket*)data;
+        unsigned int playerId = pkt->header.playerId;
+        
+        if (playerId == NetworkManager::Get().GetMyPlayerId()) {
+            return;
+        }
+        
+        if (remotePlayers.find(playerId) == remotePlayers.end()) {
+            std::cout << "Creating new remote player with ID: " << playerId << std::endl;
+            Character* remoteChar = new Character();
+            remoteChar->Init();
+            remoteChar->SetState(CharacterState::Idle);
+            remotePlayers[playerId] = remoteChar;
+            
+            RemotePlayerData data;
+            data.targetPosition = pkt->position;
+            data.previousPosition = pkt->position;
+            data.targetRotation = pkt->rotationY;
+            data.previousRotation = pkt->rotationY;
+            data.interpolationProgress = 0.0f;
+            remotePlayerData[playerId] = data;
+        }
+        
+        Character* remoteChar = remotePlayers[playerId];
+        RemotePlayerData& playerData = remotePlayerData[playerId];
+        
+        playerData.previousPosition = remoteChar->worldPosition;
+        playerData.previousRotation = remoteChar->worldRotation;
+        
+        playerData.targetPosition = pkt->position;
+        playerData.targetRotation = pkt->rotationY;
+        playerData.interpolationProgress = 0.0f;
+        
+        remoteChar->physics.velocity = pkt->velocity;
+        remoteChar->animationTime = pkt->animationTime;
+        
+        CharacterState newState = static_cast<CharacterState>(pkt->animState);
+        if (remoteChar->GetCurrentState() != newState) {
+            remoteChar->SetState(newState);
+        }
+        
+        remoteChar->physics.isGrounded = pkt->isGrounded;
+    }
 }
 
 void Renderer::Render() {
@@ -35,34 +106,163 @@ void Renderer::Render() {
     float deltaTime = currentTime - lastTime;
     lastTime = currentTime;
     
+    const float maxDeltaTime = 0.1f;
+    if (deltaTime > maxDeltaTime) {
+        deltaTime = maxDeltaTime;
+    }
+    
+    sky.Update(deltaTime);
+    
     // Update character physics
     character->Update(deltaTime);
+
+    // Get terrain height at character position for collision
+    float terrainHeight = terrain->GetHeightAt(character->worldPosition.x, character->worldPosition.z);
+    const float characterHeightOffset = 1.25f;
+    float characterFeetY = character->worldPosition.y - characterHeightOffset;
+
+    if (characterFeetY < terrainHeight) {
+        character->worldPosition.y = terrainHeight + characterHeightOffset;
+        character->physics.velocity.y = 0.0f;
+        character->physics.isGrounded = true;
+    } else {
+        if(character->physics.velocity.y <= 0.0f) 
+            character->physics.isGrounded = false;
+    }
     
-    // Handle collision between character and surface
-    character->HandleCollision(surface->GetAABB());
+    // Update terrain and grass
+    terrain->Update(camera.getCameraPos(), deltaTime);
+    grassManager->Update(camera.getCameraPos(), terrain);  // Add grass update
     
-    // Update surface (if needed)
-    surface->Update(deltaTime);
-    
-    // Render scene
+    // Setup matrices
     glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1280.0f / 720.0f, 0.1f, 1000.0f);
     glm::mat4 view = camera.getViewMatrix();
+    glm::vec3 sunDirection = glm::normalize(glm::vec3(0.5f, 0.8f, -0.5f));
+    glm::vec3 sunColor = glm::vec3(1.0f, 1.0f, 1.0f);
+    glm::vec3 cameraPosition = camera.getCameraPos();
+
+    // Render sky
+    sky.Render(*skyShader, view, projection, sunDirection);    
     
+    // Render terrain
+    terrainShader->Bind();
+    terrainShader->SetUniform3v("lightDirection", sunDirection);
+    terrainShader->SetUniform3v("lightColor", sunColor);
+    terrainShader->SetUniform3v("viewPos", cameraPosition); 
+    terrain->Render(*terrainShader, view, projection);
+    
+    // Render grass (after terrain, before water for proper depth)
+    grassShader->Bind();
+    grassShader->SetUniform3v("cameraPos", cameraPosition);
+    grassManager->Render(*grassShader, view, projection, currentTime);
+    
+    // Render character
     character->Render(*characterShader, view, projection);
-    surface->Render(*surfaceShader, view, projection);
+    
+    // Render water
+    water->Update(deltaTime);
+    water->Render(*waterShader, view, projection, cameraPosition);
+
+    // Network update
+    NetworkManager::Get().Update();
+    
+    // Send position updates
+    static float networkTimer = 0.0f;
+    networkTimer += deltaTime;
+    if (networkTimer > 0.05f && NetworkManager::Get().IsConnected()) {
+        PositionPacket pkt;
+        pkt.header.type = PacketType::POSITION_UPDATE;
+        pkt.header.playerId = NetworkManager::Get().GetMyPlayerId();
+        pkt.position = character->worldPosition;
+        pkt.velocity = character->physics.velocity;
+        pkt.rotationY = character->worldRotation;
+        pkt.animState = static_cast<NetworkCharacterState>(character->GetCurrentState());
+        pkt.animationTime = character->GetAnimationTime();
+        pkt.isGrounded = character->IsGrounded();
+        
+        NetworkManager::Get().SendPacket(&pkt, sizeof(PositionPacket), false);
+        networkTimer = 0.0f;
+    }
+
+    // Render remote players with interpolation
+    const float interpolationSpeed = 10.0f;
+    for (auto& [id, remoteChar] : remotePlayers) {
+        RemotePlayerData& playerData = remotePlayerData[id];
+        
+        playerData.interpolationProgress += deltaTime * interpolationSpeed;
+        if (playerData.interpolationProgress > 1.0f) {
+            playerData.interpolationProgress = 1.0f;
+        }
+        
+        float t = playerData.interpolationProgress;
+        remoteChar->worldPosition = glm::mix(playerData.previousPosition, playerData.targetPosition, t);
+        
+        float rotDiff = playerData.targetRotation - playerData.previousRotation;
+        while (rotDiff > glm::pi<float>()) rotDiff -= 2.0f * glm::pi<float>();
+        while (rotDiff < -glm::pi<float>()) rotDiff += 2.0f * glm::pi<float>();
+        remoteChar->worldRotation = playerData.previousRotation + rotDiff * t;
+        
+        remoteChar->animationTime += deltaTime;
+        remoteChar->sm.Update(deltaTime);
+        
+        remoteChar->skeleton.ResetPose();
+        
+        float blendNew = remoteChar->sm.GetBlend();
+        float blendOld = remoteChar->sm.GetInverseBlend();
+
+        remoteChar->animations[remoteChar->sm.current]->Apply(
+            remoteChar->skeleton.pelvis, remoteChar->skeleton.chest, 
+            remoteChar->skeleton.neck, remoteChar->skeleton.head,
+            remoteChar->skeleton.leftUpperArm, remoteChar->skeleton.leftForearm, 
+            remoteChar->skeleton.leftHand,
+            remoteChar->skeleton.rightUpperArm, remoteChar->skeleton.rightForearm, 
+            remoteChar->skeleton.rightHand,
+            remoteChar->skeleton.leftThigh, remoteChar->skeleton.leftShin, 
+            remoteChar->skeleton.leftFoot,
+            remoteChar->skeleton.rightThigh, remoteChar->skeleton.rightShin, 
+            remoteChar->skeleton.rightFoot,
+            remoteChar->animationTime, blendNew
+        );
+
+        if (remoteChar->sm.isTransitioning) {
+            remoteChar->animations[remoteChar->sm.previous]->Apply(
+                remoteChar->skeleton.pelvis, remoteChar->skeleton.chest, 
+                remoteChar->skeleton.neck, remoteChar->skeleton.head,
+                remoteChar->skeleton.leftUpperArm, remoteChar->skeleton.leftForearm, 
+                remoteChar->skeleton.leftHand,
+                remoteChar->skeleton.rightUpperArm, remoteChar->skeleton.rightForearm, 
+                remoteChar->skeleton.rightHand,
+                remoteChar->skeleton.leftThigh, remoteChar->skeleton.leftShin, 
+                remoteChar->skeleton.leftFoot,
+                remoteChar->skeleton.rightThigh, remoteChar->skeleton.rightShin, 
+                remoteChar->skeleton.rightFoot,
+                remoteChar->animationTime, blendOld
+            );
+        }
+        
+        remoteChar->UpdateAABB();
+        remoteChar->Render(*characterShader, view, projection);
+    }
 }
 
 void Renderer::Clean() {
     delete character;
     delete characterShader;
-    delete surface;
-    delete surfaceShader;
+    delete terrain; 
+    delete terrainShader;
+    delete grassManager;  // Clean up grass
+    delete grassShader;
+    
+    for (auto& [id, remoteChar] : remotePlayers) {
+        delete remoteChar;
+    }
+    remotePlayers.clear();
+    remotePlayerData.clear();
 }
 
 void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
     float adjustedDeltaTime = deltaTime * (movementSpeed / 50.0f);
 
-    // Toggle debug mode first
     static bool f1Pressed = false;
     if (glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS && !f1Pressed) {
         showDebugWindow = !showDebugWindow;
@@ -73,7 +273,6 @@ void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
     }
 
     if (showDebugWindow) {
-        // DEBUG MODE: Control camera with WASD and mouse
         if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
             camera.updateKeyboardInput(adjustedDeltaTime, 0);
         }
@@ -93,7 +292,6 @@ void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
             camera.updateKeyboardInput(adjustedDeltaTime, 5);
         }
 
-        // Character movement with arrow keys in debug mode
         glm::vec3 moveDir(0.0f);
         if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) {
             moveDir.z -= 1.0f;
@@ -110,7 +308,6 @@ void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
 
         bool isRunning = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
         float moveSpeed = isRunning ? 10.0f : 5.0f;
-
 
         character->Move(moveDir, moveSpeed, deltaTime, isRunning);
 
@@ -145,7 +342,6 @@ void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
         glm::vec3 forward = glm::normalize(glm::vec3(camera.getCameraFront().x, 0.0f, camera.getCameraFront().z));
         glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
 
-        // Build movement direction relative to camera
         glm::vec3 moveDir(0.0f);
         if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
             moveDir += forward;
@@ -171,11 +367,9 @@ void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
         if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_RELEASE) {
             spacePressedGame = false;
         }
-        // Make camera follow character with offset
+        
         glm::vec3 cameraOffset = glm::vec3(0.0f, 3.0f, 8.0f);
         glm::vec3 targetCameraPos = character->worldPosition + cameraOffset;
-
-        // Smooth camera following (lerp)
         glm::vec3 currentCameraPos = camera.getCameraPos();
         glm::vec3 smoothedPos = currentCameraPos + (targetCameraPos - currentCameraPos) * deltaTime * 5.0f;
         camera.setCameraPos(smoothedPos);
@@ -201,13 +395,11 @@ void Renderer::ProcessMouseInput(GLFWwindow* window, const float& dt) {
     lastY = ypos;
 
     if (showDebugWindow) {
-        // DEBUG MODE: Mouse controls camera (only if mouse look enabled)
         if (enableMouseLook) {
             camera.updateMouseInput(dt, xoffset * mouseSensitivity, yoffset * mouseSensitivity);
         }
     }
     else {
-        // GAME MODE: Mouse always controls camera
         camera.updateMouseInput(dt, xoffset * mouseSensitivity, yoffset * mouseSensitivity);
     }
 }
@@ -215,7 +407,6 @@ void Renderer::ProcessMouseInput(GLFWwindow* window, const float& dt) {
 void Renderer::RenderDebugUI(float deltaTime) {
     if (!showDebugWindow) return;
 
-    // Calculate FPS
     frameCount++;
     fpsTimer += deltaTime;
     if (fpsTimer >= 1.0f) {
@@ -229,12 +420,35 @@ void Renderer::RenderDebugUI(float deltaTime) {
     ImGui::Text("Press F1 to toggle this window");
     ImGui::Separator();
 
-    // Performance
     ImGui::Text("FPS: %.1f", currentFPS);
     ImGui::Text("Frame Time: %.3f ms", deltaTime * 1000.0f);
     ImGui::Separator();
 
-    // Camera info
+    // Add grass control
+    if (ImGui::CollapsingHeader("Grass Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
+        static float grassDensity = 40.0f;
+        if (ImGui::SliderFloat("Grass Density", &grassDensity, 10.0f, 100.0f)) {
+            grassManager->SetDensity(grassDensity);
+        }
+        ImGui::Text("Blades per chunk: %.0f", grassDensity * grassDensity);
+    }
+
+    if (ImGui::CollapsingHeader("Network", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("Mode: %s", NetworkManager::Get().IsServer() ? "SERVER" : "CLIENT");
+        ImGui::Text("Connected: %s", NetworkManager::Get().IsConnected() ? "YES" : "NO");
+        ImGui::Text("My Player ID: %u", NetworkManager::Get().GetMyPlayerId());
+        ImGui::Text("Remote Players: %zu", remotePlayers.size());
+        
+        if (!remotePlayers.empty()) {
+            ImGui::Indent();
+            for (const auto& [id, player] : remotePlayers) {
+                ImGui::Text("Player %u: (%.1f, %.1f, %.1f)", 
+                    id, player->worldPosition.x, player->worldPosition.y, player->worldPosition.z);
+            }
+            ImGui::Unindent();
+        }
+    }
+
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
         glm::vec3 pos = camera.getCameraPos();
         ImGui::Text("Position: (%.1f, %.1f, %.1f)", pos.x, pos.y, pos.z);
@@ -252,7 +466,6 @@ void Renderer::RenderDebugUI(float deltaTime) {
         ImGui::SliderFloat("Movement Speed", &movementSpeed, 10.0f, 200.0f);
     }
 
-    // Character physics info
     if (ImGui::CollapsingHeader("Character Physics", ImGuiTreeNodeFlags_DefaultOpen)) {
         glm::vec3 pos = character->worldPosition;
         ImGui::Text("Position: (%.2f, %.2f, %.2f)", pos.x, pos.y, pos.z);
@@ -267,7 +480,6 @@ void Renderer::RenderDebugUI(float deltaTime) {
         ImGui::Text("AABB Max: (%.2f, %.2f, %.2f)", charAABB.max.x, charAABB.max.y, charAABB.max.z);
     }
 
-    // Controls
     if (ImGui::CollapsingHeader("Controls")) {
         ImGui::Text("Camera:");
         ImGui::BulletText("WASD - Move");
@@ -285,7 +497,6 @@ void Renderer::RenderDebugUI(float deltaTime) {
         ImGui::Text("Mouse Look: %s", enableMouseLook ? "ENABLED" : "DISABLED");
     }
 
-    // System info
     if (ImGui::CollapsingHeader("System")) {
         ImGui::Text("OpenGL Version: %s", glGetString(GL_VERSION));
         ImGui::Text("GLSL Version: %s", glGetString(GL_SHADING_LANGUAGE_VERSION));

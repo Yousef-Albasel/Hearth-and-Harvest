@@ -261,3 +261,8 @@ void Shader::SetUniformMat4f(const std::string& name, const glm::mat4& matrix) {
 void Shader::setUniformMatrix4fv(const std::string& name, int count, bool transpose, glm::mat4 matrix) {
     glUniformMatrix4fv(GetUniformLocation(name), count, transpose, glm::value_ptr(matrix));
 }
+
+void Shader::SetUniform3v(const std::string& name, const glm::vec3& vector){
+    GLCall(glUniform3fv(GetUniformLocation(name), 1, &vector[0]));
+}
+

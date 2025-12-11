@@ -31,11 +31,16 @@ add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/engine
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/environment
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/environment/sky
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Water
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Grass
     ${CMAKE_CURRENT_SOURCE_DIR}/src/character
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vendor
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vendor/imgui
     ${CMAKE_CURRENT_SOURCE_DIR}/dep/glfw/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dep/glew/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/dep/enet-1.3.18/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dep/
 )
 
@@ -51,6 +56,9 @@ target_link_libraries(${PROJECT_NAME}
     User32
     Gdi32
     Shell32
+    ${CMAKE_CURRENT_SOURCE_DIR}/dep/enet-1.3.18/enet.lib
+    Ws2_32
+    Winmm
 )
 
 # Set output directories
@@ -68,3 +76,8 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 # Copy assets/resources to build directory if needed
 # file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/assets 
 #      DESTINATION ${CMAKE_BINARY_DIR}/bin)
+
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)  # Only for 32-bit MSVC builds
+    # Disable SAFESEH
+    target_link_options(${PROJECT_NAME} PRIVATE "/SAFESEH:NO")
+endif()

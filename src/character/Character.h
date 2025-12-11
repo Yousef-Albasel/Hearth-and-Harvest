@@ -34,6 +34,7 @@ public:
     // Animation
     float animationTime;
     std::map<CharacterState, std::unique_ptr<Animation>> animations;
+    friend class Renderer;
     
     Character();
     ~Character();
@@ -47,8 +48,11 @@ public:
     void HandleCollision(const AABB& otherAABB);
     void ApplyForce(const glm::vec3& force);
     void UpdateAABB();
-    void SetState(CharacterState state) {
-        sm.ChangeState(state);
+
+    CharacterState GetCurrentState() const { return sm.current; }
+    float GetAnimationTime() const { return animationTime; }
+    void SetState(CharacterState newState) { 
+        sm.ChangeState(newState, 0.15f); 
     }
     
     glm::mat4 GetWorldTransform() const;

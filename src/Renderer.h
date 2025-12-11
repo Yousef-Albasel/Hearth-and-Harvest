@@ -2,11 +2,28 @@
 #include "GL/glew.h"
 #include <glm/glm.hpp>
 #include <vector>
+#include "environment/Terrain.h"
 #include "Vendor/Shader.h"
 #include "Vendor/Camera.h"
 #include "Vendor/Window.h"
 #include "character/Character.h"
 #include "environment/Surface.h"
+#include <map>
+#include "NetworkProtocol.h"
+#include "Sky.h"
+#include "environment/Grass.h"
+#include "Water.h"
+
+
+// Interpolation 
+struct RemotePlayerData {
+    glm::vec3 targetPosition;
+    glm::vec3 previousPosition;
+    float targetRotation;
+    float previousRotation;
+    float interpolationProgress;
+};
+class GrassManager;
 
 class Renderer
 {
@@ -23,6 +40,9 @@ class Renderer
     float fpsTimer = 0.0f;
     float currentFPS = 0.0f;
     bool enableMouseLook = false;
+    std::map<unsigned int, Character*> remotePlayers;
+    void OnNetworkPacket(const PacketHeader* header, const unsigned char* data);
+    std::map<unsigned int, RemotePlayerData> remotePlayerData;
     
 public:
 
@@ -41,7 +61,13 @@ public:
 private:
     Character* character;
     Shader* characterShader;
-    Surface* surface;
-    Shader* surfaceShader;
+    Terrain* terrain;
+    Shader* skyShader;
+    Shader* terrainShader;
+    Sky sky;
+    Water* water;
+    Shader* waterShader;
+    GrassManager* grassManager;
+    Shader* grassShader;
 };
 

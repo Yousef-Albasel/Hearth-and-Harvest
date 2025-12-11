@@ -3,51 +3,104 @@
 #include "Vendor/window.h"
 #include "Renderer.h"
 #include <vector>
+#include <iostream>
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_glfw.h"
 #include "imgui/imgui_impl_opengl3.h"
+#include "engine/NetworkManager.h"
+#include <thread>
 
 int main(void) {
+    // Network mode selection
+    std::cout << "=== Hearth and Harvest ===" << std::endl;
+    std::cout << "Select mode:" << std::endl;
+    std::cout << "1. Server (headless)" << std::endl;
+    std::cout << "2. Client (with rendering)" << std::endl;
+    std::cout << "Enter choice: ";
     
-    Window window(1280, 720, "Hearth and Harvest");
-
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO(); (void)io;
-    ImGui::StyleColorsDark();
+    int choice;
+    std::cin >> choice;
     
-    ImGui_ImplGlfw_InitForOpenGL(window.GetWindow(), true);
-    ImGui_ImplOpenGL3_Init("#version 130");
+    bool isServer = (choice == 1);
+    
+    // Initialize network
+    NetworkManager::Get().Init();
+    
+    if (isServer) {
+        // Server mode - no rendering
+        std::cout << "Starting server on port 7777..." << std::endl;
+        if (!NetworkManager::Get().CreateHost(7777)) {
+            std::cerr << "Failed to create server!" << std::endl;
+            return -1;
+        }
+        
+        std::cout << "Server running. Press Ctrl+C to stop." << std::endl;
+        
+        // Server loop - just process network packets
+        while (true) {
+            NetworkManager::Get().Update();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    } else {
+        // Client mode - full rendering
+        std::cout << "Enter server IP (or 127.0.0.1 for localhost): ";
+        std::string serverIP;
+        std::cin >> serverIP;
+        
+        Window window(1280, 720, "Hearth and Harvest");
 
-    float deltaTime = 0.0f;
-    float lastFrame = 0.0f;
-    Renderer renderer;
-    renderer.Init();
+        IMGUI_CHECKVERSION();
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO(); (void)io;
+        ImGui::StyleColorsDark();
+        
+        ImGui_ImplGlfw_InitForOpenGL(window.GetWindow(), true);
+        ImGui_ImplOpenGL3_Init("#version 130");
 
-    while (!window.shouldClose()) {
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        window.calculateDeltaTime(deltaTime, lastFrame);
+        float deltaTime = 0.0f;
+        float lastFrame = 0.0f;
+        Renderer renderer;
+        renderer.Init();
+        
+        // Connect to server
+        std::cout << "Connecting to server at " << serverIP << ":7777..." << std::endl;
+        if (!NetworkManager::Get().Connect(serverIP, 7777)) {
+            std::cerr << "Failed to connect to server!" << std::endl;
+            ImGui_ImplOpenGL3_Shutdown();
+            ImGui_ImplGlfw_Shutdown();
+            ImGui::DestroyContext();
+            glfwTerminate();
+            return -1;
+        }
+        
+        std::cout << "Connected! Waiting for game sync..." << std::endl;
 
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
+        while (!window.shouldClose()) {
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            window.calculateDeltaTime(deltaTime, lastFrame);
 
-        renderer.processKeyboardInput(window.GetWindow(), deltaTime);
-        renderer.ProcessMouseInput(window.GetWindow(), deltaTime);
-        renderer.Render();
+            ImGui_ImplOpenGL3_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            ImGui::NewFrame();
 
-        renderer.RenderDebugUI(deltaTime);
-        ImGui::Render();
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+            renderer.processKeyboardInput(window.GetWindow(), deltaTime);
+            renderer.ProcessMouseInput(window.GetWindow(), deltaTime);
+            renderer.Render();
 
-        glfwSwapBuffers(window.GetWindow());
-        glfwPollEvents();
+            renderer.RenderDebugUI(deltaTime);
+            ImGui::Render();
+            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+            glfwSwapBuffers(window.GetWindow());
+            glfwPollEvents();
+        }
+
+        ImGui_ImplOpenGL3_Shutdown();
+        ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext();
     }
 
-    ImGui_ImplOpenGL3_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
-    ImGui::DestroyContext();
-
+    NetworkManager::Get().Shutdown();
     glfwTerminate();
     return 0;
 }
