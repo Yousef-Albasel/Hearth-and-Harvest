@@ -1,0 +1,17 @@
+﻿  Building Custom Rule F:/Hearth-and-Harvest/dep/assimp-6.0.2/assimp-6.0.2/contrib/zlib/CMakeLists.txt
+  adler32.c
+  compress.c
+  crc32.c
+  deflate.c
+  gzclose.c
+  gzlib.c
+  gzread.c
+  gzwrite.c
+  inflate.c
+  infback.c
+  inftrees.c
+  inffast.c
+  trees.c
+  uncompr.c
+  zutil.c
+  zlibstatic.vcxproj -> F:\Hearth-and-Harvest\dep\Assimp\contrib\zlib\Release\zlibstatic.lib

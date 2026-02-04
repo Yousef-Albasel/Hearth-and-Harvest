@@ -19,7 +19,6 @@ void main()
     fragPos = vec3(worldPos);
     
     // Normal matrix to handle scaling correctly
-    // The normal matrix transforms the normals from model space to world space.
     fragNormal = mat3(transpose(inverse(model))) * normal;
     
     fragColor = color;
@@ -37,16 +36,21 @@ out vec4 FragColor;
 
 uniform vec3 lightDirection; // Direction of the sun/directional light
 uniform vec3 lightColor;     // Color/Intensity of the sun
-uniform vec3 viewPos;        // Camera Position (for Specular)
+uniform vec3 viewPos;        // Camera Position (for Specular and fog)
+
+// Fog parameters
+uniform vec3 fogColor;       // Color of the fog (e.g., light blue/gray)
+uniform float fogDensity;    // Density of the fog (controls falloff)
+uniform float fogStart;      // Distance where fog starts (linear fog)
+uniform float fogEnd;        // Distance where fog is fully opaque (linear fog)
+uniform int fogType;         // 0 = linear, 1 = exponential, 2 = exponential squared
 
 // --- Noise Functions ---
-// Hash function for pseudo-random number generation
 vec2 hash(vec2 p) {
     p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
     return fract(sin(p) * 43758.5453);
 }
 
-// Basic Value Noise
 float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -58,7 +62,6 @@ float noise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// FBM (Fractal Brownian Motion)
 float fbm(vec2 p) {
     float v = 0.0, a = 0.5;
     for (int i = 0; i < 3; i++) {
@@ -69,49 +72,69 @@ float fbm(vec2 p) {
     return v;
 }
 
+// Fog calculation functions
+float calculateFog(float distance) {
+    float fogFactor = 0.0;
+    
+    if (fogType == 0) {
+        // Linear fog
+        fogFactor = (fogEnd - distance) / (fogEnd - fogStart);
+    }
+    else if (fogType == 1) {
+        // Exponential fog
+        fogFactor = exp(-fogDensity * distance);
+    }
+    else if (fogType == 2) {
+        // Exponential squared fog (more realistic)
+        fogFactor = exp(-pow(fogDensity * distance, 2.0));
+    }
+    
+    return clamp(fogFactor, 0.0, 1.0);
+}
+
 void main()
 {
     // 1. Setup Vectors
-    // The lightDirection uniform should already be normalized from the CPU side.
     vec3 lightDir = normalize(lightDirection);
-    vec3 baseNormal = normalize(fragNormal);
     vec3 viewDir = normalize(viewPos - fragPos);
 
-    // 2. Subtle Noise & Bump Map
-    vec2 noiseUV = fragPos.xz * 2.0; 
+    // 2. Flat shading: Compute face normal from position derivatives for low-poly look
+    vec3 N = normalize(cross(dFdx(fragPos), dFdy(fragPos)));
+
+    // 3. Very subtle noise for minimal bump and color variation
+    vec2 noiseUV = fragPos.xz * 1.0;  // Reduced scale for larger, subtler features
     float nVal = fbm(noiseUV);
     
-    // Calculate slopes for bump mapping
+    // Minimal bump mapping
     float eps = 0.05; 
     float nX = fbm(noiseUV + vec2(eps, 0.0));
     float nZ = fbm(noiseUV + vec2(0.0, eps));
     vec3 bump = normalize(vec3(nVal - nX, eps * 8.0, nVal - nZ)); 
     
-    // Use the perturbed normal for lighting
-    vec3 N = normalize(mix(baseNormal, bump, 0.05));
+    // Blend with face normal for tiny bump effect
+    N = normalize(mix(N, bump, 0.01));  // Reduced from 0.05 to 0.01 for subtlety
 
-    // 3. Color Mixing (Albedo)
-    // Subtle color variation applied to the incoming vertex color
-    vec3 albedo = fragColor * mix(0.85, 1.05, nVal); 
+    // 4. Color Mixing (Albedo) - very narrow variation
+    vec3 albedo = fragColor * mix(0.98, 1.02, nVal * 0.1);  // Narrowed range and reduced influence
     
-    // 4. Lighting Calculation (Ambient, Diffuse, Specular)
-    
-    // Ambient: Light is always present, low intensity (e.g., 40% of albedo)
+    // 5. Lighting Calculation (Ambient, Diffuse, Specular)
     vec3 ambient = albedo * vec3(0.4);
 
-    // Diffuse (Lambertian reflectance)
     float diffIntensity = max(dot(N, lightDir), 0.0);
-    // Diffuse light = (Albedo * Light Color) * Intensity
-    vec3 diffuse = albedo * lightColor * diffIntensity * 0.8; // 0.8 is diffuse strength factor
+    vec3 diffuse = albedo * lightColor * diffIntensity * 0.8;
     
-    // Specular (Blinn-Phong)
     vec3 halfwayDir = normalize(lightDir + viewDir);
     float specIntensity = pow(max(dot(N, halfwayDir), 0.0), 32.0); 
-    // Specular light = (Light Color) * Intensity
-    vec3 specular = lightColor * vec3(0.4) * specIntensity; // 0.2 is specular strength factor
+    vec3 specular = lightColor * vec3(0.4) * specIntensity;
 
-    // Combine all components
+    // Combine lighting
     vec3 result = ambient + diffuse + specular;
 
-    FragColor = vec4(result, 1.0);
+    // 6. Apply Fog
+    float distance = length(viewPos - fragPos);
+    float fogFactor = calculateFog(distance);
+    
+    vec3 finalColor = mix(fogColor, result, fogFactor);
+
+    FragColor = vec4(finalColor, 1.0);
 }

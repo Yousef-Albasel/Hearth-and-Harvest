@@ -1,7 +1,8 @@
 #pragma once
+
 #include <glm/glm.hpp>
 #include <vector>
-#include <unordered_map>
+#include <map>
 #include <queue>
 #include <thread>
 #include <mutex>
@@ -18,7 +19,9 @@ struct GrassInstance {
     glm::vec3 position;
     float rotation;
     float scale;
-    
+    float tilt;
+    glm::vec2 bendDir;
+    glm::vec3 groundColor;
 };
 
 struct PendingGrassMesh {
@@ -33,22 +36,39 @@ struct GrassJob {
 
 class GrassChunk {
 public:
+    ChunkKey key;
+    VertexArray* va;
+    VertexBuffer* vb;
+    ElementBuffer* ib;
+    VertexBuffer* instanceVB;
+    unsigned int instanceCount;
+    
     GrassChunk(const PendingGrassMesh& mesh);
     ~GrassChunk();
     
     void Render(Shader& shader);
-    
-    ChunkKey key;
-    
-private:
-    VertexArray* va = nullptr;
-    VertexBuffer* vb = nullptr;
-    ElementBuffer* ib = nullptr;
-    VertexBuffer* instanceVB = nullptr;
-    unsigned int instanceCount = 0;
 };
 
 class GrassManager {
+private:
+    std::map<ChunkKey, GrassChunk*> grassChunks;
+    float density;
+    int renderDistance;
+    ChunkKey lastCameraChunk;
+    
+    // Multithreading
+    std::thread workerThread;
+    std::queue<GrassJob> jobQueue;
+    std::queue<PendingGrassMesh> finishedMeshes;
+    std::mutex jobMutex;
+    std::mutex meshMutex;
+    std::condition_variable jobCV;
+    bool workerRunning;
+    
+    void WorkerThreadFunction();
+    void GenerateGrassInstancesCPU(const ChunkKey& key, Terrain* terrain, 
+                                   std::vector<GrassInstance>& instances);
+    
 public:
     GrassManager();
     ~GrassManager();
@@ -57,24 +77,4 @@ public:
     void Update(const glm::vec3& cameraPos, Terrain* terrain);
     void Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection, float time);
     void SetDensity(float d);
-    
-private:
-    void WorkerThreadFunction();
-    void GenerateGrassInstancesCPU(const ChunkKey& key, Terrain* terrain, 
-                                   std::vector<GrassInstance>& instances);
-    
-    float density;
-    int renderDistance;
-    ChunkKey lastCameraChunk;
-    
-    std::unordered_map<ChunkKey, GrassChunk*> grassChunks;
-    
-    // Multithreading
-    std::thread workerThread;
-    bool workerRunning;
-    std::mutex jobMutex;
-    std::mutex meshMutex;
-    std::condition_variable jobCV;
-    std::queue<GrassJob> jobQueue;
-    std::queue<PendingGrassMesh> finishedMeshes;
 };

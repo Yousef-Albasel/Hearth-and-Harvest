@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="F:\Hearth-and-Harvest\dep\Assimp\CMakeFiles\64888d62d7026491a415c88ecca3a3e3\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{39A805E7-0BD8-3A3D-9856-EEA39A601D9F}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

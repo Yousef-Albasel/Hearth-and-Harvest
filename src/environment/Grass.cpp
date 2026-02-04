@@ -7,76 +7,126 @@
 
 GrassChunk::GrassChunk(const PendingGrassMesh& mesh) {
     key = mesh.key;
+
+    // Grass Blade Geometry
+    // A segmented strip (3 segments) tapering to a tip.
+    // Includes a slight curve in Z so it isn't perfectly straight.
     
-    // Pyramid grass blade: 4 base vertices + 1 peak
-    // Base forms a small square at ground, peak is tall and thin
-    float baseSize = 0.15f;  // Small base
-    float height = 1.0f;     // Will be scaled per instance
+// Grass Blade Geometry - CROSS SHAPE with V-SHAPED RIDGE
+float w = 0.08f;  // Half width at base
+float h = 1.0f;   // Total height
+float ridge = 0.12f; // Ridge height (how much it peaks)
+
+// x, y, z, u, v
+float bladeVertices[] = {
+    // FIRST STRIP (along X axis) - now split into LEFT and RIGHT with center ridge
+    // LEFT SIDE
+    -w,        0.0f,     0.0f,         0.0f, 0.0f,  // 0
+     0.0f,     0.0f,     ridge,        0.5f, 0.0f,  // 1 - center ridge
+    -w * 0.7f, h * 0.33f, 0.05f,       0.0f, 0.33f, // 2
+     0.0f,     h * 0.33f, 0.05f + ridge * 0.8f, 0.5f, 0.33f, // 3
+    -w * 0.4f, h * 0.66f, 0.1f,        0.0f, 0.66f, // 4
+     0.0f,     h * 0.66f, 0.1f + ridge * 0.5f,  0.5f, 0.66f, // 5
+     0.0f,     h,        0.2f,         0.5f, 1.0f,  // 6
     
-    float pyramidVertices[] = {
-        // Base square (4 vertices)
-        // x, y, z, u, v
-        -baseSize, 0.0f, -baseSize,  0.0f, 0.0f,  // 0: back-left
-         baseSize, 0.0f, -baseSize,  1.0f, 0.0f,  // 1: back-right
-         baseSize, 0.0f,  baseSize,  1.0f, 1.0f,  // 2: front-right
-        -baseSize, 0.0f,  baseSize,  0.0f, 1.0f,  // 3: front-left
-        
-        // Peak
-         0.0f, height, 0.0f,  0.5f, 1.0f   // 4: top peak
-    };
+    // RIGHT SIDE
+     0.0f,     0.0f,     ridge,        0.5f, 0.0f,  // 7
+     w,        0.0f,     0.0f,         1.0f, 0.0f,  // 8
+     0.0f,     h * 0.33f, 0.05f + ridge * 0.8f, 0.5f, 0.33f, // 9
+     w * 0.7f, h * 0.33f, 0.05f,       1.0f, 0.33f, // 10
+     0.0f,     h * 0.66f, 0.1f + ridge * 0.5f,  0.5f, 0.66f, // 11
+     w * 0.4f, h * 0.66f, 0.1f,        1.0f, 0.66f, // 12
+     0.0f,     h,        0.2f,         0.5f, 1.0f,  // 13
     
-    // Indices for 4 triangular faces
-    unsigned int pyramidIndices[] = {
-        // Side faces (4 triangles forming pyramid)
-        0, 1, 4,  // back face
-        1, 2, 4,  // right face
-        2, 3, 4,  // front face
-        3, 0, 4   // left face
-    };
+    // SECOND STRIP (along Z axis) - LEFT and RIGHT with ridge
+    // LEFT SIDE
+     0.0f,    0.0f,     -w,            0.0f, 0.0f,  // 14
+     ridge,   0.0f,      0.0f,         0.5f, 0.0f,  // 15
+     0.0f,    h * 0.33f, -w * 0.7f + 0.05f, 0.0f, 0.33f, // 16
+     ridge * 0.8f, h * 0.33f, 0.05f,   0.5f, 0.33f, // 17
+     0.0f,    h * 0.66f, -w * 0.4f + 0.1f,  0.0f, 0.66f, // 18
+     ridge * 0.5f, h * 0.66f, 0.1f,    0.5f, 0.66f, // 19
+     0.0f,    h,         0.2f,         0.5f, 1.0f,  // 20
     
+    // RIGHT SIDE
+     ridge,   0.0f,      0.0f,         0.5f, 0.0f,  // 21
+     0.0f,    0.0f,      w,            1.0f, 0.0f,  // 22
+     ridge * 0.8f, h * 0.33f, 0.05f,   0.5f, 0.33f, // 23
+     0.0f,    h * 0.33f,  w * 0.7f + 0.05f, 1.0f, 0.33f, // 24
+     ridge * 0.5f, h * 0.66f, 0.1f,    0.5f, 0.66f, // 25
+     0.0f,    h * 0.66f,  w * 0.4f + 0.1f,  1.0f, 0.66f, // 26
+     0.0f,    h,         0.2f,         0.5f, 1.0f   // 27
+};
+
+unsigned int bladeIndices[] = {
+    // First strip - left half
+    0, 1, 2,    1, 3, 2,
+    2, 3, 4,    3, 5, 4,
+    4, 5, 6,
+    
+    // First strip - right half
+    7, 8, 9,    8, 10, 9,
+    9, 10, 11,  10, 12, 11,
+    11, 12, 13,
+    
+    // Second strip - left half
+    14, 15, 16,  15, 17, 16,
+    16, 17, 18,  17, 19, 18,
+    18, 19, 20,
+    
+    // Second strip - right half
+    21, 22, 23,  22, 24, 23,
+    23, 24, 25,  24, 26, 25,
+    25, 26, 27
+};
     va = new VertexArray();
-    vb = new VertexBuffer(pyramidVertices, sizeof(pyramidVertices));
-    
+    vb = new VertexBuffer(bladeVertices, sizeof(bladeVertices));
+
     VertexBufferLayout layout;
-    layout.Push<float>(3); // position (location 0)
-    layout.Push<float>(2); // uv (location 1)
+    layout.Push<float>(3); // position
+    layout.Push<float>(2); // uv
     va->AddBuffer(*vb, layout);
-    
-    ib = new ElementBuffer(pyramidIndices, sizeof(pyramidIndices) / sizeof(unsigned int));
-    
-    // Create instance data buffer
+
+    // Number of indices changed from 12 to 15
+    ib = new ElementBuffer(bladeIndices, sizeof(bladeIndices) / sizeof(unsigned int)); // Now 60 indices
+
+    // --- Instance Data Setup ---
     if (!mesh.instances.empty()) {
         std::vector<float> instanceData;
-        instanceData.reserve(mesh.instances.size() * 5);
-        
+        instanceData.reserve(mesh.instances.size() * 8);
+
         for (const auto& inst : mesh.instances) {
             instanceData.push_back(inst.position.x);
             instanceData.push_back(inst.position.y);
             instanceData.push_back(inst.position.z);
             instanceData.push_back(inst.rotation);
             instanceData.push_back(inst.scale);
+            instanceData.push_back(inst.groundColor.x);
+            instanceData.push_back(inst.groundColor.y);
+            instanceData.push_back(inst.groundColor.z);
         }
-        
+
         instanceVB = new VertexBuffer(instanceData.data(), instanceData.size() * sizeof(float));
-        
+
         va->Bind();
         instanceVB->Bind();
-        
-        // location 2: instance position (vec3)
+
         glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
         glVertexAttribDivisor(2, 1);
-        
-        // location 3: instance rotation (float)
+
         glEnableVertexAttribArray(3);
-        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
         glVertexAttribDivisor(3, 1);
-        
-        // location 4: instance scale (float)
+
         glEnableVertexAttribArray(4);
-        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(4 * sizeof(float)));
+        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(4 * sizeof(float)));
         glVertexAttribDivisor(4, 1);
-        
+
+        glEnableVertexAttribArray(5);
+        glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(5 * sizeof(float)));
+        glVertexAttribDivisor(5, 1);
+
         instanceCount = mesh.instances.size();
     } else {
         instanceVB = nullptr;
@@ -96,13 +146,13 @@ void GrassChunk::Render(Shader& shader) {
     
     va->Bind();
     ib->Bind();
-    glDrawElementsInstanced(GL_TRIANGLES, 12, GL_UNSIGNED_INT, nullptr, instanceCount);
+    glDrawElementsInstanced(GL_TRIANGLES, 60, GL_UNSIGNED_INT, nullptr, instanceCount);
 }
 
 // ============= GrassManager =============
 
 GrassManager::GrassManager() 
-    : density(40.0f), renderDistance(8), lastCameraChunk({0, 0}), workerRunning(false) {
+    : density(100.0f), renderDistance(8), lastCameraChunk({0, 0}), workerRunning(false) {
 }
 
 GrassManager::~GrassManager() {
@@ -177,7 +227,7 @@ void GrassManager::GenerateGrassInstancesCPU(const ChunkKey& key, Terrain* terra
     float chunkWorldX = key.x * chunkSize;
     float chunkWorldZ = key.z * chunkSize;
     
-    int grassCount = (int)(density * density);
+    int grassCount = (int)(density * density * 3); // Sample more, filter more
     
     for (int i = 0; i < grassCount; ++i) {
         float localX = dist(rng) * chunkSize;
@@ -186,19 +236,38 @@ void GrassManager::GenerateGrassInstancesCPU(const ChunkKey& key, Terrain* terra
         float worldX = chunkWorldX + localX;
         float worldZ = chunkWorldZ + localZ;
         
+        // MULTI-LAYER NOISE SAMPLING
+        float vegDensity = terrain->GetVegetationDensity(worldX, worldZ);
+        float grassDensity = terrain->GetGrassDensity(worldX, worldZ);
+        float vegType = terrain->GetVegetationType(worldX, worldZ);
+        
+        // Combined probability - grass appears MORE than trees
+        float grassProbability = vegDensity * grassDensity;
+        
+        // More lenient threshold for grass
+        if (dist(rng) > grassProbability * 3.0f - 0.3f) {
+            continue; // Skip this grass blade
+        }
+        
         float height = terrain->GetHeightAt(worldX, worldZ);
         
-        // Only place grass above water level
-        if (height > -19.0f) {
+        // Only place grass above water
+        if (height > -19.0f && height < 30.0f) {
             GrassInstance inst;
             inst.position = glm::vec3(worldX, height, worldZ);
             inst.rotation = dist(rng) * 3.14159f * 2.0f;
-            inst.scale = 0.8f + dist(rng) * 0.6f; // 0.8 to 1.4 for more variation
+            
+            // Scale variation based on fertility
+            float baseScale = 0.4f + vegDensity * 0.6f;
+            inst.scale = baseScale + (dist(rng) - 0.5f) * 0.6f;
+            
+            // Get ground color from terrain
+            inst.groundColor = terrain->GetTerrainColor(height, worldX, worldZ);
+            
             instances.push_back(inst);
         }
     }
 }
-
 void GrassManager::SetDensity(float d) {
     if (d != density) {
         density = d;
@@ -262,11 +331,21 @@ void GrassManager::Update(const glm::vec3& cameraPos, Terrain* terrain) {
     }
     
     // Add new chunks (job queue for worker thread)
+    float chunkSize = 32.0f;
+    int chunksPerRegion = 4;
+    float regionSize = chunkSize * chunksPerRegion;
+    
     for (int x = -renderDistance; x <= renderDistance; ++x) {
         for (int z = -renderDistance; z <= renderDistance; ++z) {
             ChunkKey key = { currentChunk.x + x, currentChunk.z + z };
+            
+            float chunkCenterX = key.x * chunkSize + chunkSize * 0.5f;
+            float chunkCenterZ = key.z * chunkSize + chunkSize * 0.5f;
+            int regionX = (int)std::floor(chunkCenterX / regionSize);
+            int regionZ = (int)std::floor(chunkCenterZ / regionSize);
+            if (std::abs(regionX) > 1 || std::abs(regionZ) > 1) continue;
+            
             if (grassChunks.find(key) == grassChunks.end()) {
-                // Check if already in queue
                 bool alreadyQueued = false;
                 {
                     std::lock_guard<std::mutex> lock(jobMutex);

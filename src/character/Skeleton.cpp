@@ -2,84 +2,90 @@
 #include <GL/glew.h>
 
 void Skeleton::Init() {
-    CreateBoxMesh(pelvis, 0.6f, 0.4f, 0.3f, glm::vec3(0.4f, 0.3f, 0.2f));
-    CreateBoxMesh(chest, 0.7f, 0.8f, 0.4f, glm::vec3(0.5f, 0.4f, 0.3f));
-    CreateBoxMesh(neck, 0.2f, 0.15f, 0.2f, glm::vec3(0.9f, 0.7f, 0.6f));
-    CreateBoxMesh(head, 0.5f, 0.5f, 0.5f, glm::vec3(0.9f, 0.7f, 0.6f));
+    // Torso - wider shoulders, defined chest
+    CreateBoxMesh(pelvis, 0.5f, 0.35f, 0.25f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(chest, 0.65f, 0.55f, 0.28f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(neck, 0.18f, 0.12f, 0.18f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(head, 0.35f, 0.42f, 0.38f, glm::vec3(0.9f, 0.75f, 0.65f));
     
-    CreateBoxMesh(leftUpperArm, 0.2f, 0.5f, 0.2f, glm::vec3(0.5f, 0.4f, 0.3f));
-    CreateBoxMesh(leftForearm, 0.18f, 0.45f, 0.18f, glm::vec3(0.5f, 0.4f, 0.3f));
-    CreateBoxMesh(leftHand, 0.15f, 0.2f, 0.1f, glm::vec3(0.9f, 0.7f, 0.6f));
+    // Arms - more muscular proportions
+    CreateBoxMesh(leftUpperArm, 0.16f, 0.48f, 0.16f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(leftForearm, 0.14f, 0.42f, 0.14f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(leftHand, 0.12f, 0.18f, 0.08f, glm::vec3(0.9f, 0.75f, 0.65f));
     
-    CreateBoxMesh(rightUpperArm, 0.2f, 0.5f, 0.2f, glm::vec3(0.5f, 0.4f, 0.3f));
-    CreateBoxMesh(rightForearm, 0.18f, 0.45f, 0.18f, glm::vec3(0.5f, 0.4f, 0.3f));
-    CreateBoxMesh(rightHand, 0.15f, 0.2f, 0.1f, glm::vec3(0.9f, 0.7f, 0.6f));
+    CreateBoxMesh(rightUpperArm, 0.16f, 0.48f, 0.16f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(rightForearm, 0.14f, 0.42f, 0.14f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(rightHand, 0.12f, 0.18f, 0.08f, glm::vec3(0.9f, 0.75f, 0.65f));
     
-    CreateBoxMesh(leftThigh, 0.25f, 0.6f, 0.25f, glm::vec3(0.3f, 0.25f, 0.2f));
-    CreateBoxMesh(leftShin, 0.22f, 0.6f, 0.22f, glm::vec3(0.3f, 0.25f, 0.2f));
-    CreateBoxMesh(leftFoot, 0.2f, 0.15f, 0.35f, glm::vec3(0.2f, 0.15f, 0.1f));
+    // Legs - athletic proportions with proper thigh/calf ratio
+    CreateBoxMesh(leftThigh, 0.22f, 0.65f, 0.22f, glm::vec3(0.3f, 0.3f, 0.3f)); // Dark shorts
+    CreateBoxMesh(leftShin, 0.18f, 0.62f, 0.18f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(leftFoot, 0.16f, 0.12f, 0.32f, glm::vec3(0.95f, 0.9f, 0.4f)); // Yellow shoes
     
-    CreateBoxMesh(rightThigh, 0.25f, 0.6f, 0.25f, glm::vec3(0.3f, 0.25f, 0.2f));
-    CreateBoxMesh(rightShin, 0.22f, 0.6f, 0.22f, glm::vec3(0.3f, 0.25f, 0.2f));
-    CreateBoxMesh(rightFoot, 0.2f, 0.15f, 0.35f, glm::vec3(0.2f, 0.15f, 0.1f));
+    CreateBoxMesh(rightThigh, 0.22f, 0.65f, 0.22f, glm::vec3(0.3f, 0.3f, 0.3f)); // Dark shorts
+    CreateBoxMesh(rightShin, 0.18f, 0.62f, 0.18f, glm::vec3(0.9f, 0.75f, 0.65f));
+    CreateBoxMesh(rightFoot, 0.16f, 0.12f, 0.32f, glm::vec3(0.95f, 0.9f, 0.4f)); // Yellow shoes
     
     SetupHierarchy();
 }
 
 void Skeleton::SetupHierarchy() {
+    // Chest connection - slightly higher
     chest.parent = &pelvis;
-    chest.position = glm::vec3(0.0f, 0.6f, 0.0f);
-    chest.pivotPoint = glm::vec3(0.0f, -0.4f, 0.0f);
+    chest.position = glm::vec3(0.0f, 0.45f, 0.0f);
+    chest.pivotPoint = glm::vec3(0.0f, -0.275f, 0.0f);
     
     neck.parent = &chest;
-    neck.position = glm::vec3(0.0f, 0.45f, 0.0f);
+    neck.position = glm::vec3(0.0f, 0.335f, 0.0f);
     
     head.parent = &neck;
-    head.position = glm::vec3(0.0f, 0.3f, 0.0f);
+    head.position = glm::vec3(0.0f, 0.27f, 0.0f);
     
+    // Arms - positioned at shoulder width
     leftUpperArm.parent = &chest;
-    leftUpperArm.position = glm::vec3(-0.45f, 0.2f, 0.0f);
-    leftUpperArm.pivotPoint = glm::vec3(0.0f, 0.25f, 0.0f);
+    leftUpperArm.position = glm::vec3(-0.405f, 0.18f, 0.0f);
+    leftUpperArm.pivotPoint = glm::vec3(0.0f, 0.24f, 0.0f);
     
     leftForearm.parent = &leftUpperArm;
-    leftForearm.position = glm::vec3(0.0f, -0.5f, 0.0f);
-    leftForearm.pivotPoint = glm::vec3(0.0f, 0.225f, 0.0f);
+    leftForearm.position = glm::vec3(0.0f, -0.48f, 0.0f);
+    leftForearm.pivotPoint = glm::vec3(0.0f, 0.21f, 0.0f);
     
     leftHand.parent = &leftForearm;
-    leftHand.position = glm::vec3(0.0f, -0.35f, 0.0f);
+    leftHand.position = glm::vec3(0.0f, -0.33f, 0.0f);
     
     rightUpperArm.parent = &chest;
-    rightUpperArm.position = glm::vec3(0.45f, 0.2f, 0.0f);
-    rightUpperArm.pivotPoint = glm::vec3(0.0f, 0.25f, 0.0f);
+    rightUpperArm.position = glm::vec3(0.405f, 0.18f, 0.0f);
+    rightUpperArm.pivotPoint = glm::vec3(0.0f, 0.24f, 0.0f);
     
     rightForearm.parent = &rightUpperArm;
-    rightForearm.position = glm::vec3(0.0f, -0.5f, 0.0f);
-    rightForearm.pivotPoint = glm::vec3(0.0f, 0.225f, 0.0f);
+    rightForearm.position = glm::vec3(0.0f, -0.48f, 0.0f);
+    rightForearm.pivotPoint = glm::vec3(0.0f, 0.21f, 0.0f);
     
     rightHand.parent = &rightForearm;
-    rightHand.position = glm::vec3(0.0f, -0.35f, 0.0f);
+    rightHand.position = glm::vec3(0.0f, -0.33f, 0.0f);
     
+    // Legs - hip width spacing
     leftThigh.parent = &pelvis;
-    leftThigh.position = glm::vec3(-0.2f, -0.3f, 0.0f);
-    leftThigh.pivotPoint = glm::vec3(0.0f, 0.3f, 0.0f);
+    leftThigh.position = glm::vec3(-0.14f, -0.25f, 0.0f);
+    leftThigh.pivotPoint = glm::vec3(0.0f, 0.325f, 0.0f);
     
     leftShin.parent = &leftThigh;
-    leftShin.position = glm::vec3(0.0f, -0.6f, 0.0f);
-    leftShin.pivotPoint = glm::vec3(0.0f, 0.3f, 0.0f);
+    leftShin.position = glm::vec3(0.0f, -0.65f, 0.0f);
+    leftShin.pivotPoint = glm::vec3(0.0f, 0.31f, 0.0f);
     
     leftFoot.parent = &leftShin;
-    leftFoot.position = glm::vec3(0.0f, -0.375f, 0.1f);
+    leftFoot.position = glm::vec3(0.0f, -0.37f, 0.12f);
     
     rightThigh.parent = &pelvis;
-    rightThigh.position = glm::vec3(0.2f, -0.3f, 0.0f);
-    rightThigh.pivotPoint = glm::vec3(0.0f, 0.3f, 0.0f);
+    rightThigh.position = glm::vec3(0.14f, -0.25f, 0.0f);
+    rightThigh.pivotPoint = glm::vec3(0.0f, 0.325f, 0.0f);
     
     rightShin.parent = &rightThigh;
-    rightShin.position = glm::vec3(0.0f, -0.6f, 0.0f);
-    rightShin.pivotPoint = glm::vec3(0.0f, 0.3f, 0.0f);
+    rightShin.position = glm::vec3(0.0f, -0.65f, 0.0f);
+    rightShin.pivotPoint = glm::vec3(0.0f, 0.31f, 0.0f);
     
     rightFoot.parent = &rightShin;
-    rightFoot.position = glm::vec3(0.0f, -0.375f, 0.1f);
+    rightFoot.position = glm::vec3(0.0f, -0.37f, 0.12f);
 }
 
 void Skeleton::ResetPose() {

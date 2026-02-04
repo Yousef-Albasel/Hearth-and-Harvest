@@ -1,0 +1,13 @@
+F:/Hearth-and-Harvest/dep/Assimp/CMakeFiles/uninstall.dir
+F:/Hearth-and-Harvest/dep/Assimp/CMakeFiles/UpdateAssimpLibsDebugSymbolsAndDLLs.dir
+F:/Hearth-and-Harvest/dep/Assimp/CMakeFiles/INSTALL.dir
+F:/Hearth-and-Harvest/dep/Assimp/CMakeFiles/ALL_BUILD.dir
+F:/Hearth-and-Harvest/dep/Assimp/CMakeFiles/ZERO_CHECK.dir
+F:/Hearth-and-Harvest/dep/Assimp/contrib/zlib/CMakeFiles/zlibstatic.dir
+F:/Hearth-and-Harvest/dep/Assimp/contrib/zlib/CMakeFiles/INSTALL.dir
+F:/Hearth-and-Harvest/dep/Assimp/contrib/zlib/CMakeFiles/ALL_BUILD.dir
+F:/Hearth-and-Harvest/dep/Assimp/code/CMakeFiles/assimp.dir
+F:/Hearth-and-Harvest/dep/Assimp/code/CMakeFiles/INSTALL.dir
+F:/Hearth-and-Harvest/dep/Assimp/test/CMakeFiles/unit.dir
+F:/Hearth-and-Harvest/dep/Assimp/test/CMakeFiles/INSTALL.dir
+F:/Hearth-and-Harvest/dep/Assimp/test/headercheck/CMakeFiles/INSTALL.dir

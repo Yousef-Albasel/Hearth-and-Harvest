@@ -6,53 +6,63 @@ layout(location = 1) in vec2 aTexCoord;
 layout(location = 2) in vec3 aInstancePos;
 layout(location = 3) in float aInstanceRotation;
 layout(location = 4) in float aInstanceScale;
+layout(location = 5) in vec3 aGroundColor;
 
 out vec2 TexCoord;
 out float Height;
 out vec3 WorldPos;
+out vec3 GroundColor;
 
 uniform mat4 view;
 uniform mat4 projection;
 uniform float time;
 
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
 void main() {
-    // Apply instance scale (mainly affects height)
-    vec3 scaledPos = aPos;
-    scaledPos.y *= aInstanceScale;
-    
-    // Apply rotation around Y axis
+    float bladeHeight = 1.0 * aInstanceScale;
+    vec3 scaledPos = aPos * vec3(1.0, bladeHeight, 1.0);
+
+    vec2 bladeID = aInstancePos.xz;
+    float leanX = (hash(bladeID) - 0.5) * 0.25;
+    float leanZ = (hash(bladeID + vec2(1.0, 0.0)) - 0.5) * 0.25;
+
+    float heightFactor = clamp(scaledPos.y / bladeHeight, 0.0, 1.0);
+
+    scaledPos.x += sin(leanX) * scaledPos.y * heightFactor;
+    scaledPos.z += sin(leanZ) * scaledPos.y * heightFactor;
+
     float cosR = cos(aInstanceRotation);
     float sinR = sin(aInstanceRotation);
     vec3 rotatedPos;
     rotatedPos.x = scaledPos.x * cosR - scaledPos.z * sinR;
     rotatedPos.y = scaledPos.y;
     rotatedPos.z = scaledPos.x * sinR + scaledPos.z * cosR;
-    
-    // Wind animation (only affects upper portion)
-    float windStrength = 0.2;
-    float windSpeed = 1.5;
+
+    float windStrength = 0.15;
+    float windSpeed = 1.2;
     float windFreq = 0.4;
-    
-    // Wind waves based on world position
+
+    float windVariation = hash(bladeID + vec2(2.0, 3.0)) * 0.5 + 0.5;
     vec2 windOffset = vec2(
-        sin(time * windSpeed + aInstancePos.x * windFreq) * windStrength,
-        cos(time * windSpeed * 0.8 + aInstancePos.z * windFreq) * windStrength
+        sin(time * windSpeed + aInstancePos.x * windFreq) * windStrength * windVariation,
+        cos(time * windSpeed * 0.8 + aInstancePos.z * windFreq) * windStrength * windVariation
     );
-    
-    // Apply wind - stronger at the top
-    float windInfluence = smoothstep(0.0, 1.0, aPos.y);
-    windInfluence = windInfluence * windInfluence; // Squared for more dramatic top movement
-    
-    rotatedPos.x += windOffset.x * windInfluence;
-    rotatedPos.z += windOffset.y * windInfluence;
-    
-    // World position
+
+    float swayFactor = pow(heightFactor, 1.5);
+
+    rotatedPos.x += windOffset.x * swayFactor;
+    rotatedPos.z += windOffset.y * swayFactor;
+
     WorldPos = rotatedPos + aInstancePos;
-    
+
     gl_Position = projection * view * vec4(WorldPos, 1.0);
-    
+
     TexCoord = aTexCoord;
-    Height = aPos.y; // 0 at bottom, 1 at top (before scaling)
+    Height = heightFactor;
+    GroundColor = aGroundColor;
 }
 
 #shader fragment
@@ -61,40 +71,28 @@ void main() {
 in vec2 TexCoord;
 in float Height;
 in vec3 WorldPos;
+in vec3 GroundColor;
 
 out vec4 FragColor;
 
 uniform vec3 cameraPos;
 
 void main() {
-    // Golden/wheat color gradient
-    vec3 grassColorBottom = vec3(0.6, 0.5, 0.25);  // Darker golden brown
-    vec3 grassColorMid = vec3(0.85, 0.75, 0.45);   // Golden
-    vec3 grassColorTop = vec3(0.95, 0.88, 0.6);    // Light wheat/straw
-    
-    // Three-color gradient
-    vec3 grassColor;
-    if (Height < 0.5) {
-        float t = Height * 2.0;
-        grassColor = mix(grassColorBottom, grassColorMid, t);
-    } else {
-        float t = (Height - 0.5) * 2.0;
-        grassColor = mix(grassColorMid, grassColorTop, t);
-    }
-    
-    // Base alpha
-    float alpha = 1.0;
-    
-    // Fade out at tip for softer look
-    alpha *= smoothstep(1.0, 0.7, Height);
-    
-    // Distance fade
+    vec3 bottomColor = GroundColor * 0.9;
+    vec3 midColor = GroundColor;
+    vec3 topColor = GroundColor * 1.1;
+
+    vec3 color;
+    if (Height < 0.5)
+        color = mix(bottomColor, midColor, Height * 2.0);
+    else
+        color = mix(midColor, topColor, (Height - 0.5) * 2.0);
+
+    color *= 0.95;
+
     float dist = length(WorldPos.xz - cameraPos.xz);
-    alpha *= smoothstep(120.0, 60.0, dist);
-    
-    grassColor *= 0.9;
-    
-    if (alpha < 0.1) discard;
-    
-    FragColor = vec4(grassColor, alpha);
+    float alpha = smoothstep(80.0, 40.0, dist);
+    if (alpha < 0.01) discard;
+
+    FragColor = vec4(color, alpha);
 }

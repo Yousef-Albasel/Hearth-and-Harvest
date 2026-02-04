@@ -47,7 +47,7 @@ public:
     void setUniformMat4f(const std::string& name, glm::mat4& matrix);
     void setUniformMatrix4fv(const std::string& name, int count, bool transpose, glm::mat4 matrix);
     void SetUniformMat4f(const std::string& name, const glm::mat4& matrix);
-
+    unsigned int GetID() const { return m_RendererID; }
     // MVP convenience method
     void setMVP(glm::mat4& model, glm::mat4& view, glm::mat4& projection) {
         glm::mat4 mvp = projection * view * model;

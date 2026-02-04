@@ -95,7 +95,7 @@ void main() {
     float spec = pow(max(dot(viewDir, reflect(-normalize(vec3(0.5, 1.0, 0.3)), norm)), 0.0), 32.0) * (1.0 - max(shoreFoam, regFoam) * 0.7);
 
     // 4. Mixing Colors
-    vec3 col = mix(mix(vec3(0.1, 0.3, 0.5), vec3(0.02, 0.15, 0.35), fresnel * 0.4), vec3(0.2, 0.5, 0.7), sNoise(vPos.xz * 0.5) * 0.3);
+    vec3 col = mix(mix(vec3(0.15, 0.4, 0.6), vec3(0.05, 0.25, 0.5), fresnel * 0.4), vec3(0.25, 0.6, 0.8), sNoise(vPos.xz * 0.5) * 0.3);
     col = mix(mix(col, vec3(0.95, 0.98, 1.0), shoreFoam), vec3(0.85, 0.95, 1.0), regFoam * 0.8);
     
     // Final output with AO and Alpha

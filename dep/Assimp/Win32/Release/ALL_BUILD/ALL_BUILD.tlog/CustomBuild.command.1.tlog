@@ -1,0 +1,10 @@
+^F:\HEARTH-AND-HARVEST\DEP\ASSIMP-6.0.2\ASSIMP-6.0.2\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SF:/Hearth-and-Harvest/dep/assimp-6.0.2/assimp-6.0.2 -BF:/Hearth-and-Harvest/dep/Assimp --check-stamp-file F:/Hearth-and-Harvest/dep/Assimp/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

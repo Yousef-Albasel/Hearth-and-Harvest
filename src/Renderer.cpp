@@ -2,8 +2,17 @@
 #include "imgui/imgui.h"
 #include <filesystem>
 #include "NetworkManager.h"
-#include "Grass.h"  // Add this
-class GrassManager;
+#include "FoliageManager.h"
+#include <exception>
+
+Renderer::Renderer() 
+    : camera(glm::vec3(10.0f, 5.0f, 30.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f))
+{
+}
+
+Renderer::~Renderer() {
+    Clean();
+}
 
 void Renderer::Init() {
     std::cout << "Current working directory: " << std::filesystem::current_path() << std::endl;
@@ -16,7 +25,6 @@ void Renderer::Init() {
     character->worldPosition = glm::vec3(0.0f, 30.0f, 0.0f);
     characterShader = new Shader("../src/res/shaders/character.shader");
 
-    // Initialize terrain
     terrain = new Terrain();
     terrain->Init(32.0f, 33);
     terrain->SetNoiseParams(0.02f, 4.0f);
@@ -26,21 +34,18 @@ void Renderer::Init() {
     water = new Water();
     water->Init(-20.0f, 512.0f);
     
-    // Initialize grass system
-    grassManager = new GrassManager();
-    grassManager->Init(40.0f); // 40x40 = 1600 grass blades per chunk
+    foliage = new FoliageManager();
+    foliage->Init(terrain);
     
-    terrainShader = new Shader("../src/res/shaders/terrain.shader"); 
-    grassShader = new Shader("../src/res/shaders/grass.shader");  // Add grass shader
+    terrainShader = new Shader("../src/res/shaders/terrain.shader");
     waterShader = new Shader("../src/res/shaders/water.shader");
-    
+
     camera.setCameraPos(glm::vec3(10.0f, 5.0f, 30.0f));
     sky.Init();
     skyShader = new Shader("../src/res/shaders/sky.shader");
     
     std::cout << "Scene centered at origin (0, 0, 0)" << std::endl;
     std::cout << "Terrain system initialized" << std::endl;
-    std::cout << "Grass system initialized" << std::endl;
     std::cout << "Character at: " << character->worldPosition.x << ", " 
               << character->worldPosition.y << ", " << character->worldPosition.z << std::endl;
 
@@ -130,31 +135,34 @@ void Renderer::Render() {
             character->physics.isGrounded = false;
     }
     
-    // Update terrain and grass
-    terrain->Update(camera.getCameraPos(), deltaTime);
-    grassManager->Update(camera.getCameraPos(), terrain);  // Add grass update
+    // Tree Collision
+    AABB charAABB = character->GetAABB();
+    TreeInstance* collidedTree = foliage->CheckTreeCollision(charAABB);
+    if (collidedTree) {
+        glm::vec3 penetration = GetPenetrationVector(charAABB, collidedTree->aabb);
+        character->worldPosition += penetration;
+        character->physics.ResolveCollision(penetration);
+        character->UpdateAABB();
+    }
     
-    // Setup matrices
+    terrain->Update(camera.getCameraPos(), deltaTime);
+    foliage->Update(camera.getCameraPos(), terrain);
+
     glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1280.0f / 720.0f, 0.1f, 1000.0f);
     glm::mat4 view = camera.getViewMatrix();
     glm::vec3 sunDirection = glm::normalize(glm::vec3(0.5f, 0.8f, -0.5f));
     glm::vec3 sunColor = glm::vec3(1.0f, 1.0f, 1.0f);
     glm::vec3 cameraPosition = camera.getCameraPos();
 
-    // Render sky
     sky.Render(*skyShader, view, projection, sunDirection);    
     
-    // Render terrain
     terrainShader->Bind();
     terrainShader->SetUniform3v("lightDirection", sunDirection);
     terrainShader->SetUniform3v("lightColor", sunColor);
     terrainShader->SetUniform3v("viewPos", cameraPosition); 
     terrain->Render(*terrainShader, view, projection);
     
-    // Render grass (after terrain, before water for proper depth)
-    grassShader->Bind();
-    grassShader->SetUniform3v("cameraPos", cameraPosition);
-    grassManager->Render(*grassShader, view, projection, currentTime);
+    foliage->Render(view, projection, cameraPosition, sunDirection, currentTime);
     
     // Render character
     character->Render(*characterShader, view, projection);
@@ -250,8 +258,7 @@ void Renderer::Clean() {
     delete characterShader;
     delete terrain; 
     delete terrainShader;
-    delete grassManager;  // Clean up grass
-    delete grassShader;
+    delete foliage;
     
     for (auto& [id, remoteChar] : remotePlayers) {
         delete remoteChar;
@@ -428,7 +435,7 @@ void Renderer::RenderDebugUI(float deltaTime) {
     if (ImGui::CollapsingHeader("Grass Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
         static float grassDensity = 40.0f;
         if (ImGui::SliderFloat("Grass Density", &grassDensity, 10.0f, 100.0f)) {
-            grassManager->SetDensity(grassDensity);
+            foliage->SetGrassDensity(grassDensity);
         }
         ImGui::Text("Blades per chunk: %.0f", grassDensity * grassDensity);
     }
@@ -447,6 +454,17 @@ void Renderer::RenderDebugUI(float deltaTime) {
             }
             ImGui::Unindent();
         }
+    }
+    if (ImGui::CollapsingHeader("Tree Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
+        static float treeDensity = 1.0f;
+        if (ImGui::SliderFloat("Tree Density", &treeDensity, 0.5f, 10.0f)) {
+            foliage->SetTreeDensity(treeDensity);
+        }
+        ImGui::Text("Trees per chunk: ~%.0f", treeDensity * treeDensity * 0.5f);
+        
+        std::vector<TreeInstance*> nearbyTrees = foliage->GetTreesNear(
+            character->worldPosition, 10.0f);
+        ImGui::Text("Nearby trees (10m): %zu", nearbyTrees.size());
     }
 
     if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
