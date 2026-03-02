@@ -6,84 +6,78 @@
 #include <thread>
 #include <mutex>
 #include <condition_variable>
-#include "Shader.h"
+#include "../Vendor/Shader.h"
 #include "../engine/aabb.h"
 #include "ChunkKey.h"
+#include "LSystemTree.h"
 
-// Forward declarations
 class Terrain;
-class Model; // Your Assimp model class
 
-// Individual tree instance
-struct TreeInstance {
+// Tree instance data for GPU instancing
+struct TreeInstanceData {
     glm::vec3 position;
     float rotation;
     float scale;
-    int modelVariant; // Which tree model to use (0-2 for variety)
+    int templateIndex;
     AABB aabb;
-    
-    TreeInstance() 
-        : position(0.0f), rotation(0.0f), scale(1.0f), modelVariant(0) {}
 };
 
-// Job for worker thread
 struct TreeJob {
     ChunkKey key;
     Terrain* terrain;
 };
 
-// Pending tree data from worker thread
 struct PendingTreeChunk {
     ChunkKey key;
-    std::vector<TreeInstance> trees;
+    std::vector<TreeInstanceData> instances;
 };
 
-// ============= TreeChunk - Manages trees in one chunk =============
 class TreeChunk {
 public:
     ChunkKey key;
-    std::vector<TreeInstance> trees;
+    std::vector<TreeInstanceData> instances;
     
-    TreeChunk(const PendingTreeChunk& pending);
+    TreeChunk(const PendingTreeChunk& pending) : key(pending.key), instances(pending.instances) {}
     ~TreeChunk() = default;
     
-    void Render(Shader& shader, Model** treeModels, int modelCount);
-    
-    // Get all AABBs in this chunk for collision testing
-    const std::vector<TreeInstance>& GetTrees() const { return trees; }
+    const std::vector<TreeInstanceData>& GetInstances() const { return instances; }
 };
 
-// ============= TreeManager - Manages all tree chunks =============
+// Template-based tree manager with instancing
 class TreeManager {
 public:
+    static const int NUM_TEMPLATES = 6;
+    
     TreeManager();
     ~TreeManager();
     
-    void Init(float density, Model** models, int modelCount);
+    void Init(float density);
     void Update(const glm::vec3& cameraPos, Terrain* terrain);
-    void Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection);
+    void Render(Shader& branchShader, Shader& leafShader, const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cameraPos, float time, const glm::mat4& lightSpaceMatrix);
+    void RenderShadow(Shader& shadowShader, const glm::mat4& lightSpaceMatrix);
     
-    // Collision detection - returns all trees near a point
-    std::vector<TreeInstance*> GetTreesNear(const glm::vec3& position, float radius);
-    
-    // Check collision with AABB
-    TreeInstance* CheckCollision(const AABB& testAABB);
-    
+    TreeInstanceData* CheckCollision(const AABB& testAABB);
+    std::vector<TreeInstanceData*> GetTreesNear(const glm::vec3& position, float radius);
     void SetDensity(float d);
+    void SetLeafDensity(float d);
+    void RegenerateTemplates();
     
 private:
-    // Tree models (owned externally)
-    Model** treeModels;
-    int treeModelCount;
+    // Tree templates (pre-generated meshes)
+    LSystemTree* templates[NUM_TEMPLATES];
     
-    // Chunk management
+    // Instance transforms per template
+    std::vector<glm::mat4> instanceTransforms[NUM_TEMPLATES];
+    GLuint instanceVBO[NUM_TEMPLATES];
+    bool instanceBuffersInitialized;
+    
     std::map<ChunkKey, TreeChunk*> treeChunks;
     ChunkKey lastCameraChunk;
+    bool needsInstanceBufferUpdate;
     
     float density;
     int renderDistance;
     
-    // Multithreading
     std::thread workerThread;
     std::mutex jobMutex;
     std::mutex meshMutex;
@@ -93,9 +87,11 @@ private:
     bool workerRunning;
     
     void WorkerThreadFunction();
-void GenerateTreesCPU(const ChunkKey& key, Terrain* terrain,
-                      std::vector<TreeInstance>& trees);    
-    // Frustum culling helper
-    bool IsChunkVisible(const ChunkKey& key, const glm::vec3& cameraPos, 
-                       const glm::vec3& cameraFront, float fov);
+    void GenerateTreesCPU(const ChunkKey& key, Terrain* terrain, std::vector<TreeInstanceData>& instances);
+    void GenerateTemplates();
+    void UpdateInstanceBuffers();
+    void SetupInstanceAttribute(LSystemTree* tree, GLuint vbo);
 };
+
+// For backwards compatibility
+using TreeInstance = TreeInstanceData;

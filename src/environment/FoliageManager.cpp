@@ -1,7 +1,6 @@
 #include "FoliageManager.h"
 #include "Terrain.h"
 #include "../Vendor/Shader.h"
-#include "../Vendor/Model.h"
 #include <iostream>
 
 FoliageManager::FoliageManager() {}
@@ -10,27 +9,21 @@ FoliageManager::~FoliageManager() {
     delete grassManager;
     delete treeManager;
     delete grassShader;
-    delete treeShader;
-    for (int i = 0; i < treeModelCount; ++i) {
-        delete treeModels[i];
-    }
+    delete treeBranchShader;
+    delete leafShader;
 }
 
 void FoliageManager::Init(Terrain* terrain) {
     grassShader = new Shader("../src/res/shaders/grass.shader");
-    treeShader = new Shader("../src/res/shaders/tree.shader");
-    
-    std::cout << "Loading tree models..." << std::endl;
-    treeModels[0] = new Model("../src/res/assets/tree1.fbx", glm::vec3(-90.0f, 0.0f, 0.0f));
-    treeModelCount = 1;
-    std::cout << "Tree model loaded successfully" << std::endl;
+    treeBranchShader = new Shader("../src/res/shaders/tree_lsystem.shader");
+    leafShader = new Shader("../src/res/shaders/leaf.shader");
     
     grassManager = new GrassManager();
-    grassManager->Init(100.0f);
+    grassManager->Init(200.0f);
     
     treeManager = new TreeManager();
-    treeManager->Init(5.0f, treeModels, treeModelCount);
-    std::cout << "Foliage systems initialized" << std::endl;
+    treeManager->Init(5.0f);
+    std::cout << "Foliage systems initialized (L-system trees)" << std::endl;
 }
 
 void FoliageManager::Update(const glm::vec3& cameraPos, Terrain* terrain) {
@@ -39,25 +32,59 @@ void FoliageManager::Update(const glm::vec3& cameraPos, Terrain* terrain) {
 }
 
 void FoliageManager::Render(const glm::mat4& view, const glm::mat4& projection,
-                            const glm::vec3& cameraPos, const glm::vec3& sunDirection, float time) {
-    if (treeManager && treeShader) {
-        treeShader->Bind();
-        treeShader->SetUniform3v("lightDirection", sunDirection);
-        treeShader->SetUniform3v("lightColor", glm::vec3(1.0f));
-        treeShader->SetUniform3v("viewPos", cameraPos);
-        treeShader->SetUniform1i("hasTexture", 1);
-        treeShader->SetUniform3v("fogColor", glm::vec3(0.7f, 0.8f, 0.9f));
-        treeShader->SetUniform1f("fogDensity", 0.015f);
-        treeShader->SetUniform1f("fogStart", 50.0f);
-        treeShader->SetUniform1f("fogEnd", 200.0f);
-        treeShader->SetUniform1i("fogType", 0);
-        treeManager->Render(*treeShader, view, projection);
+                            const glm::vec3& cameraPos, const glm::vec3& sunDirection, 
+                            const glm::vec3& sunColor, const glm::vec3& ambientColor,
+                            const glm::vec3& fogColor, float fogDensity, float fogStart, float fogEnd,
+                            float time, const glm::mat4& lightSpaceMatrix) {
+    // Render L-system trees (branches + leaves)
+    if (treeManager && treeBranchShader && leafShader) {
+        
+        treeBranchShader->Bind();
+        treeBranchShader->SetUniform3v("u_LightColor", sunColor);
+        treeBranchShader->SetUniform3v("u_AmbientColor", ambientColor);
+        treeBranchShader->SetUniform3v("fogColor", fogColor);
+        treeBranchShader->SetUniform1f("fogDensity", fogDensity);
+        treeBranchShader->SetUniform1f("fogStart", fogStart);
+        treeBranchShader->SetUniform1f("fogEnd", fogEnd);
+        
+        leafShader->Bind();
+        leafShader->SetUniform3v("u_LightColor", sunColor);
+        leafShader->SetUniform3v("u_AmbientColor", ambientColor); 
+        leafShader->SetUniform3v("fogColor", fogColor);
+        leafShader->SetUniform1f("fogDensity", fogDensity);
+        leafShader->SetUniform1f("fogStart", fogStart);
+        leafShader->SetUniform1f("fogEnd", fogEnd);
+        
+        treeManager->Render(*treeBranchShader, *leafShader, view, projection, cameraPos, time, lightSpaceMatrix);
     }
     
+    // Render grass
     if (grassManager && grassShader) {
         grassShader->Bind();
         grassShader->SetUniform3v("cameraPos", cameraPos);
+        
+        // Lighting
+        grassShader->SetUniform3v("lightDirection", sunDirection);
+        grassShader->SetUniform3v("lightColor", sunColor);
+        grassShader->SetUniform3v("ambientColor", ambientColor);
+        
+        // Shadows
+        grassShader->SetUniformMat4f("u_LightSpaceMatrix", lightSpaceMatrix);
+        grassShader->SetUniform1i("u_ShadowMap", 1); // Texture unit 1 is bound in Renderer::Render
+        
+        // Fog
+        grassShader->SetUniform3v("fogColor", fogColor);
+        grassShader->SetUniform1f("fogDensity", fogDensity);
+        grassShader->SetUniform1f("fogStart", fogStart);
+        grassShader->SetUniform1f("fogEnd", fogEnd);
+
         grassManager->Render(*grassShader, view, projection, time);
+    }
+}
+
+void FoliageManager::RenderShadow(Shader& shadowShader, const glm::mat4& lightSpaceMatrix) {
+    if (treeManager) {
+        treeManager->RenderShadow(shadowShader, lightSpaceMatrix);
     }
 }
 
@@ -77,4 +104,8 @@ void FoliageManager::SetGrassDensity(float d) {
 
 void FoliageManager::SetTreeDensity(float d) {
     if (treeManager) treeManager->SetDensity(d);
+}
+
+void FoliageManager::SetLeafDensity(float d) {
+    if (treeManager) treeManager->SetLeafDensity(d);
 }

@@ -215,6 +215,20 @@ void Terrain::Render(Shader& shader, const glm::mat4& view, const glm::mat4& pro
     }
 }
 
+void Terrain::RenderForShadow(Shader& shader, const glm::mat4& lightSpaceMatrix) {
+    shader.Bind();
+    shader.SetUniformMat4f("u_LightSpaceMatrix", lightSpaceMatrix);
+    glm::mat4 model = glm::mat4(1.0f);
+    shader.SetUniformMat4f("u_Model", model);
+    shader.SetUniform1i("u_UseInstancing", 0);
+    
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    for (auto& pair : chunks) {
+        pair.second->Render(shader);
+    }
+}
+
 Terrain::RegionParams Terrain::GetBlendedParams(float worldX, float worldZ) const {
     float regionSize = chunkSize * chunksPerRegion;
     float regionFloatX = worldX / regionSize;
@@ -365,18 +379,39 @@ glm::vec3 Terrain::GetTerrainColor(float height, float worldX, float worldZ) con
     glm::vec3 sandColor(0.85f, 0.8f, 0.6f);
     glm::vec3 defaultGrass(0.2f, 0.8f, 0.3f);
     
-    auto getColor = [&](int regX, int regZ) -> glm::vec3 {
-        RegionParams rp = GetRegionParams(GetRegionType(regX, regZ));
+    auto getColor = [&](int regX, int regZ, float h) -> glm::vec3 {
+        RegionType type = GetRegionType(regX, regZ);
+        RegionParams rp = GetRegionParams(type);
+        
+        // Mountain snow gradient
+        if (type == RegionType::MOUNTAIN) {
+            glm::vec3 rockGray(0.45f, 0.42f, 0.38f);
+            glm::vec3 rockBrown(0.55f, 0.45f, 0.35f);
+            glm::vec3 snowWhite(0.95f, 0.97f, 1.0f);
+            
+            float snowLine = 25.0f;
+            float rockLine = 10.0f;
+            
+            if (h > snowLine) {
+                float t = std::clamp((h - snowLine) / 15.0f, 0.0f, 1.0f);
+                return glm::mix(rockBrown, snowWhite, t);
+            } else if (h > rockLine) {
+                float t = (h - rockLine) / (snowLine - rockLine);
+                return glm::mix(rockGray, rockBrown, t);
+            }
+            return rockGray;
+        }
+        
         if (rp.groundColorOverride.x >= 0.0f) {
             return rp.groundColorOverride;
         }
         return defaultGrass;
     };
     
-    glm::vec3 c00 = getColor(rx, rz);
-    glm::vec3 c10 = getColor(rx + 1, rz);
-    glm::vec3 c01 = getColor(rx, rz + 1);
-    glm::vec3 c11 = getColor(rx + 1, rz + 1);
+    glm::vec3 c00 = getColor(rx, rz, height);
+    glm::vec3 c10 = getColor(rx + 1, rz, height);
+    glm::vec3 c01 = getColor(rx, rz + 1, height);
+    glm::vec3 c11 = getColor(rx + 1, rz + 1, height);
     
     glm::vec3 c0 = c00 * (1.0f - fx) + c10 * fx;
     glm::vec3 c1 = c01 * (1.0f - fx) + c11 * fx;
@@ -516,4 +551,14 @@ Terrain::RegionParams Terrain::GetRegionParams(RegionType type) const {
             break;
     }
     return params;
+}
+
+bool Terrain::IsMountainRegion(float worldX, float worldZ) const {
+    RegionKey rk = WorldToRegionKey(worldX, worldZ);
+    return GetRegionType(rk.x, rk.z) == RegionType::MOUNTAIN;
+}
+
+bool Terrain::IsForestRegion(float worldX, float worldZ) const {
+    RegionKey rk = WorldToRegionKey(worldX, worldZ);
+    return GetRegionType(rk.x, rk.z) == RegionType::FOREST;
 }

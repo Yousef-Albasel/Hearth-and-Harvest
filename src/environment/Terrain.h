@@ -44,6 +44,7 @@ public:
     void Init(float chunkWorldSize = 32.0f, int chunkResolution = 33);
     void Update(const glm::vec3& cameraPosition, float deltaTime);
     void Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection);
+    void RenderForShadow(Shader& shader, const glm::mat4& lightSpaceMatrix);
     
     // Get exact height for physics
     float GetHeightAt(float worldX, float worldZ) const;
@@ -89,6 +90,8 @@ public:
     RegionType GetRegionType(int regionX, int regionZ) const;
     RegionParams GetRegionParams(RegionType type) const;
     RegionParams GetBlendedParams(float worldX, float worldZ) const;
+    bool IsMountainRegion(float worldX, float worldZ) const;
+    bool IsForestRegion(float worldX, float worldZ) const;
 private:
     void UpdateChunks(const glm::vec3& cameraPosition);
     void BuildMeshCPU(ChunkKey key, std::vector<float>& vertices, std::vector<unsigned int>& indices);

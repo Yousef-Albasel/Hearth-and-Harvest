@@ -251,17 +251,20 @@ void GrassManager::GenerateGrassInstancesCPU(const ChunkKey& key, Terrain* terra
         
         float height = terrain->GetHeightAt(worldX, worldZ);
         
+        // Skip grass on mountains
+        if (terrain->IsMountainRegion(worldX, worldZ)) {
+            continue;
+        }
+        
         // Only place grass above water
         if (height > -19.0f && height < 30.0f) {
             GrassInstance inst;
             inst.position = glm::vec3(worldX, height, worldZ);
             inst.rotation = dist(rng) * 3.14159f * 2.0f;
             
-            // Scale variation based on fertility
             float baseScale = 0.4f + vegDensity * 0.6f;
             inst.scale = baseScale + (dist(rng) - 0.5f) * 0.6f;
             
-            // Get ground color from terrain
             inst.groundColor = terrain->GetTerrainColor(height, worldX, worldZ);
             
             instances.push_back(inst);

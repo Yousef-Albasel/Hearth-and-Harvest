@@ -9,10 +9,21 @@
 #include "Water.h"
 #include "Sky.h"
 #include "Vendor/Shader.h"
+#include "Vendor/Model.h"
 #include "NetworkProtocol.h"
+#include "engine/Inventory.h"
+#include "engine/WorldItem.h"
+
+class Shader;
+#include "engine/PostProcess.h"
 
 class Shader;
 class FoliageManager;
+
+enum class CameraMode {
+    ThirdPerson,
+    FirstPerson
+};
 
 struct RemotePlayerData {
     glm::vec3 targetPosition;
@@ -41,6 +52,9 @@ public:
     Camera& GetCamera() { return camera; }
 
 private:
+    void InitShadowMap();
+    void RenderShadowPass();
+    
     Character* character = nullptr;
     Terrain* terrain = nullptr;
     Water* water = nullptr;
@@ -52,13 +66,25 @@ private:
     Shader* waterShader = nullptr;
     Shader* skyShader = nullptr;
     
+    PostProcess* postProcess = nullptr;
+    
+    // Shadow mapping
+    Shader* shadowDepthShader = nullptr;
+    GLuint shadowMapFBO = 0;
+    GLuint shadowMapTexture = 0;
+    glm::mat4 lightSpaceMatrix;
+    const unsigned int SHADOW_WIDTH = 2048;
+    const unsigned int SHADOW_HEIGHT = 2048;
+    
     // Remote players (multiplayer)
     std::map<unsigned int, Character*> remotePlayers;
     std::map<unsigned int, RemotePlayerData> remotePlayerData;
     
     // Camera
     Camera camera;
-    
+    CameraMode cameraMode = CameraMode::ThirdPerson;
+    float cameraDistance = 8.0f;
+    float cameraHeight = 1.7f;
     // Input state
     bool showDebugWindow = false;
     bool enableMouseLook = false;
@@ -72,4 +98,11 @@ private:
     float fpsTimer = 0.0f;
     int frameCount = 0;
     float currentFPS = 0.0f;
+    
+    // Inventory & Items
+    Inventory* playerInventory = nullptr;
+    std::vector<WorldItem*> worldItems;
+    Model* pitchforkModel = nullptr;
+    Shader* itemShader = nullptr;
+    float pickupRange = 3.0f;
 };

@@ -166,6 +166,7 @@ void Sky::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
     shader.SetUniformMat4f("invView", invView);
     shader.SetUniformMat4f("invProjection", invProj);
     shader.SetUniform1f("time", time);
+    shader.SetUniform3v("u_SunDirection", sunDir);
     
     // Sparse cloud settings - fewer clouds but denser
     shader.SetUniform1f("cirrus", 0.75f);   // Even higher threshold = fewer wispy clouds

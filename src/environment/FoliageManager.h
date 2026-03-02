@@ -5,7 +5,6 @@
 
 class Terrain;
 class Shader;
-class Model;
 
 class FoliageManager {
 public:
@@ -14,14 +13,20 @@ public:
     
     void Init(Terrain* terrain);
     void Update(const glm::vec3& cameraPos, Terrain* terrain);
+    
     void Render(const glm::mat4& view, const glm::mat4& projection, 
-                const glm::vec3& cameraPos, const glm::vec3& sunDirection, float time);
+                const glm::vec3& cameraPos, const glm::vec3& sunDirection, 
+                const glm::vec3& sunColor, const glm::vec3& ambientColor,
+                const glm::vec3& fogColor, float fogDensity, float fogStart, float fogEnd,
+                float time, const glm::mat4& lightSpaceMatrix);
+    void RenderShadow(Shader& shadowShader, const glm::mat4& lightSpaceMatrix);
     
     TreeInstance* CheckTreeCollision(const AABB& testAABB);
     std::vector<TreeInstance*> GetTreesNear(const glm::vec3& pos, float radius);
     
     void SetGrassDensity(float d);
     void SetTreeDensity(float d);
+    void SetLeafDensity(float d);
     
     GrassManager* GetGrassManager() { return grassManager; }
     TreeManager* GetTreeManager() { return treeManager; }
@@ -31,8 +36,6 @@ private:
     TreeManager* treeManager = nullptr;
     
     Shader* grassShader = nullptr;
-    Shader* treeShader = nullptr;
-    
-    Model* treeModels[3] = {nullptr, nullptr, nullptr};
-    int treeModelCount = 0;
+    Shader* treeBranchShader = nullptr;
+    Shader* leafShader = nullptr;
 };

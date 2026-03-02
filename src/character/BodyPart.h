@@ -26,6 +26,7 @@ struct BodyPart{
     glm::vec3 pivotPoint;
     glm::vec3 scale;
     BodyPart* parent;
+    glm::mat4 cachedWorldTransform;  // Stored during render for item attachment
         BodyPart() : position(0.0f), rotation(0.0f), pivotPoint(0.0f), 
-        scale(1.0f), parent(nullptr) {}
+        scale(1.0f), parent(nullptr), cachedWorldTransform(1.0f) {}
 };

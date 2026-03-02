@@ -156,6 +156,9 @@ void Skeleton::RenderBodyPart(BodyPart& part, glm::mat4 parentTransform, Shader&
     localTransform = glm::rotate(localTransform, part.rotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
     localTransform = glm::translate(localTransform, -part.pivotPoint);
     
+    // Cache this transform for external use (e.g., item attachment)
+    part.cachedWorldTransform = localTransform;
+    
     shader.SetUniformMat4f("model", localTransform);
     shader.SetUniform3f("color", part.mesh.color.r, part.mesh.color.g, part.mesh.color.b);
     

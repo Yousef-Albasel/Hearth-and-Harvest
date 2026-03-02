@@ -40,6 +40,11 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Water
     ${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Grass
     ${CMAKE_CURRENT_SOURCE_DIR}/src/environment/FoliageManager
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/environment/LSystemTree
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/PostProcess
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/WorldItem  
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/Inventory  
+
     ${CMAKE_CURRENT_SOURCE_DIR}/src/character
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vendor
     ${CMAKE_CURRENT_SOURCE_DIR}/src/vendor/imgui

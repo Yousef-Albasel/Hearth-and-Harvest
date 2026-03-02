@@ -7,8 +7,8 @@
 #include <fstream>    
 // ============= Mesh =============
 
-ModelMesh::ModelMesh(std::vector<Vertex> vertices, std::vector<unsigned int> indices, std::vector<Tex> textures)
-    : vertices(vertices), indices(indices), textures(textures) {
+ModelMesh::ModelMesh(std::vector<Vertex> vertices, std::vector<unsigned int> indices, std::vector<Tex> textures, glm::vec3 color)
+    : vertices(vertices), indices(indices), textures(textures), baseColor(color) {
     setupMesh();
 }
 
@@ -66,6 +66,14 @@ void ModelMesh::Draw(Shader& shader) {
     glBindVertexArray(0);
 }
 
+void ModelMesh::DrawWithColor(Shader& shader) {
+    shader.SetUniform3f("u_Color", baseColor.r, baseColor.g, baseColor.b);
+    
+    glBindVertexArray(VAO);
+    glDrawElements(GL_TRIANGLES, indices.size(), GL_UNSIGNED_INT, 0);
+    glBindVertexArray(0);
+}
+
 // ============= Model =============
 
 Model::Model(const std::string& path) {
@@ -96,6 +104,12 @@ Model::Model(const std::string& path, const glm::vec3& rotationEulerDeg) {
 void Model::Draw(Shader& shader) {
     for (unsigned int i = 0; i < meshes.size(); i++) {
         meshes[i].Draw(shader);
+    }
+}
+
+void Model::DrawWithColors(Shader& shader) {
+    for (unsigned int i = 0; i < meshes.size(); i++) {
+        meshes[i].DrawWithColor(shader);
     }
 }
 
@@ -174,8 +188,15 @@ ModelMesh Model::processMesh(aiMesh* mesh, const aiScene* scene) {
     }
     
     // Process materials
+    glm::vec3 diffuseColor(1.0f);
     if (mesh->mMaterialIndex >= 0) {
         aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
+        
+        // Extract diffuse color (Kd)
+        aiColor3D color(1.0f, 1.0f, 1.0f);
+        if (material->Get(AI_MATKEY_COLOR_DIFFUSE, color) == AI_SUCCESS) {
+            diffuseColor = glm::vec3(color.r, color.g, color.b);
+        }
         
         std::vector<Tex> diffuseMaps = loadMaterialTextures(
             material, aiTextureType_DIFFUSE, "texture_diffuse");
@@ -186,7 +207,7 @@ ModelMesh Model::processMesh(aiMesh* mesh, const aiScene* scene) {
         textures.insert(textures.end(), specularMaps.begin(), specularMaps.end());
     }
     
-    return ModelMesh(vertices, indices, textures);
+    return ModelMesh(vertices, indices, textures, diffuseColor);
 }
 
 std::vector<Tex> Model::loadMaterialTextures(aiMaterial* mat, aiTextureType type, const std::string& typeName) {

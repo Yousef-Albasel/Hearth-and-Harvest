@@ -29,8 +29,11 @@ public:
     
     unsigned int VAO, VBO, EBO;
     
-    ModelMesh(std::vector<Vertex> vertices, std::vector<unsigned int> indices, std::vector<Tex> textures);
+    ModelMesh(std::vector<Vertex> vertices, std::vector<unsigned int> indices, std::vector<Tex> textures, glm::vec3 color = glm::vec3(1.0f));
     void Draw(Shader& shader);
+    void DrawWithColor(Shader& shader);
+    
+    glm::vec3 baseColor = glm::vec3(1.0f);  // Material Kd color
     
 private:
     void setupMesh();
@@ -46,6 +49,7 @@ public:
     Model(const std::string& path, const glm::vec3& rotationEulerDeg);
 
     void Draw(Shader& shader);
+    void DrawWithColors(Shader& shader);
     glm::mat4 GetCorrectionTransform() const { return correctionTransform; }
 
 private:
