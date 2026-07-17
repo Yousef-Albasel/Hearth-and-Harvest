@@ -7,59 +7,10 @@
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_glfw.h"
 #include "imgui/imgui_impl_opengl3.h"
-#include "engine/NetworkManager.h"
-#include <thread>
-
-void RunServer() {
-    if (!NetworkManager::Get().CreateHost(7777)) {
-        std::cerr << "Failed to create server!" << std::endl;
-        return;
-    }
-    while (true) {
-        NetworkManager::Get().Update();
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-}
 
 int main(void) {
     std::cout << "=== Hearth and Harvest ===" << std::endl;
-    std::cout << "Select mode:" << std::endl;
-    std::cout << "1. Server (headless)" << std::endl;
-    std::cout << "2. Client (with rendering)" << std::endl;
-    std::cout << "3. Singleplayer" << std::endl;
-    std::cout << "Enter choice: ";
-    
-    int choice;
-    std::cin >> choice;
-    
-    NetworkManager::Get().Init();
-    
-    if (choice == 1) {
-        std::cout << "Starting server on port 7777..." << std::endl;
-        if (!NetworkManager::Get().CreateHost(7777)) {
-            std::cerr << "Failed to create server!" << std::endl;
-            return -1;
-        }
-        std::cout << "Server running. Press Ctrl+C to stop." << std::endl;
-        while (true) {
-            NetworkManager::Get().Update();
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-    }
-    
-    std::string serverIP;
-    std::thread serverThread;
-    
-    if (choice == 3) {
-        serverThread = std::thread(RunServer);
-        serverThread.detach();
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        serverIP = "127.0.0.1";
-    } else {
-        std::cout << "Enter server IP (or 127.0.0.1 for localhost): ";
-        std::cin >> serverIP;
-    }
-        
+
         Window window(1280, 720, "Hearth and Harvest");
 
         IMGUI_CHECKVERSION();
@@ -74,22 +25,8 @@ int main(void) {
         float lastFrame = 0.0f;
         Renderer renderer;
         renderer.Init();
-        
-        // Connect to server
-        std::cout << "Connecting to server at " << serverIP << ":7777..." << std::endl;
-        if (!NetworkManager::Get().Connect(serverIP, 7777)) {
-            std::cerr << "Failed to connect to server!" << std::endl;
-            ImGui_ImplOpenGL3_Shutdown();
-            ImGui_ImplGlfw_Shutdown();
-            ImGui::DestroyContext();
-            glfwTerminate();
-            return -1;
-        }
-        
-        std::cout << "Connected! Waiting for game sync..." << std::endl;
 
         while (!window.shouldClose()) {
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             window.calculateDeltaTime(deltaTime, lastFrame);
 
             ImGui_ImplOpenGL3_NewFrame();
@@ -112,7 +49,5 @@ int main(void) {
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();
 
-    NetworkManager::Get().Shutdown();
-    glfwTerminate();
     return 0;
 }

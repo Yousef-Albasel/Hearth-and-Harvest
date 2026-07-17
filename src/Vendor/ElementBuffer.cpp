@@ -11,8 +11,25 @@ ElementBuffer::ElementBuffer(const void* data, unsigned int size) {
 
 };
 ElementBuffer::~ElementBuffer() {
-    GLCall(glDeleteBuffers(1, &m_RendererID));
+    if (m_RendererID) GLCall(glDeleteBuffers(1, &m_RendererID));
 };
+
+ElementBuffer::ElementBuffer(ElementBuffer&& other) noexcept
+    : m_RendererID(other.m_RendererID), m_Count(other.m_Count) {
+    other.m_RendererID = 0;
+    other.m_Count = 0;
+}
+
+ElementBuffer& ElementBuffer::operator=(ElementBuffer&& other) noexcept {
+    if (this != &other) {
+        if (m_RendererID) glDeleteBuffers(1, &m_RendererID);
+        m_RendererID = other.m_RendererID;
+        m_Count = other.m_Count;
+        other.m_RendererID = 0;
+        other.m_Count = 0;
+    }
+    return *this;
+}
 
 void ElementBuffer::Bind() const {
     GLCall(glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_RendererID));

@@ -10,8 +10,22 @@ VertexBuffer::VertexBuffer(const void* data, unsigned int size){
 
 };
 VertexBuffer::~VertexBuffer(){
-    GLCall(glDeleteBuffers(1, &m_RendererID));
+    if (m_RendererID) GLCall(glDeleteBuffers(1, &m_RendererID));
 };
+
+VertexBuffer::VertexBuffer(VertexBuffer&& other) noexcept
+    : m_RendererID(other.m_RendererID) {
+    other.m_RendererID = 0;
+}
+
+VertexBuffer& VertexBuffer::operator=(VertexBuffer&& other) noexcept {
+    if (this != &other) {
+        if (m_RendererID) glDeleteBuffers(1, &m_RendererID);
+        m_RendererID = other.m_RendererID;
+        other.m_RendererID = 0;
+    }
+    return *this;
+}
 
 void VertexBuffer::Bind() const{
     GLCall(glBindBuffer(GL_ARRAY_BUFFER, m_RendererID));

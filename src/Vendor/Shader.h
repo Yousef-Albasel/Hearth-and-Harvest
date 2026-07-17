@@ -35,6 +35,12 @@ public:
 
     ~Shader();
 
+    // Non-copyable, movable
+    Shader(const Shader&) = delete;
+    Shader& operator=(const Shader&) = delete;
+    Shader(Shader&& other) noexcept;
+    Shader& operator=(Shader&& other) noexcept;
+
     void Bind() const;
     void Unbind() const;
 

@@ -54,9 +54,9 @@ public:
     void setCameraUp(glm::vec3 cu) {
         cameraUp = cu;
     };
-    glm::mat4 setViewMat(glm::vec3 cp, glm::vec3 cf, glm::vec3 cu)
+    void setViewMat(glm::vec3 cp, glm::vec3 cf, glm::vec3 cu)
     {
-        viewMatrix =  glm::lookAt(cp, cp + cf, cu);
+        viewMatrix = glm::lookAt(cp, cp + cf, cu);
     };
 
     //Getters Functions

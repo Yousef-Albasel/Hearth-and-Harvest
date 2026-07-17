@@ -214,7 +214,7 @@ unsigned int Shader::CreateTessellationShader(const std::string& vertexPath, con
 int Shader::GetUniformLocation(const std::string name) {
     if (m_UniformLocationCache.find(name) != m_UniformLocationCache.end())
         return m_UniformLocationCache[name];
-    unsigned int location = glGetUniformLocation(m_RendererID, name.c_str());
+    int location = glGetUniformLocation(m_RendererID, name.c_str());
     if (location == -1) {
         std::cout << "Warning: Uniform " << name << " doesn't exist." << std::endl;
     }
@@ -223,7 +223,22 @@ int Shader::GetUniformLocation(const std::string name) {
 }
 
 Shader::~Shader() {
-    GLCall(glDeleteProgram(m_RendererID));
+    if (m_RendererID) GLCall(glDeleteProgram(m_RendererID));
+}
+
+Shader::Shader(Shader&& other) noexcept
+    : m_RendererID(other.m_RendererID), m_UniformLocationCache(std::move(other.m_UniformLocationCache)) {
+    other.m_RendererID = 0;
+}
+
+Shader& Shader::operator=(Shader&& other) noexcept {
+    if (this != &other) {
+        if (m_RendererID) glDeleteProgram(m_RendererID);
+        m_RendererID = other.m_RendererID;
+        m_UniformLocationCache = std::move(other.m_UniformLocationCache);
+        other.m_RendererID = 0;
+    }
+    return *this;
 }
 
 void Shader::Bind() const {

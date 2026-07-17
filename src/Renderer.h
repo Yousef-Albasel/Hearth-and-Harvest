@@ -3,35 +3,37 @@
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <map>
+#include <memory>
 #include "Camera.h"
 #include "Character.h"
 #include "Terrain.h"
-#include "Water.h"
+// DISABLED: #include "Water.h"
 #include "Sky.h"
 #include "Vendor/Shader.h"
-#include "Vendor/Model.h"
-#include "NetworkProtocol.h"
-#include "engine/Inventory.h"
-#include "engine/WorldItem.h"
+// REMOVED: #include "Vendor/Model.h"
+// DISABLED: #include "NetworkProtocol.h"
+// REMOVED: #include "engine/Inventory.h"
+// REMOVED: #include "engine/WorldItem.h"
 
 class Shader;
-#include "engine/PostProcess.h"
+// DISABLED: #include "engine/PostProcess.h"
 
 class Shader;
-class FoliageManager;
+// DISABLED: class FoliageManager;
 
 enum class CameraMode {
     ThirdPerson,
     FirstPerson
 };
 
-struct RemotePlayerData {
-    glm::vec3 targetPosition;
-    glm::vec3 previousPosition;
-    float targetRotation;
-    float previousRotation;
-    float interpolationProgress;
-};
+// DISABLED: Networking
+// struct RemotePlayerData {
+//     glm::vec3 targetPosition;
+//     glm::vec3 previousPosition;
+//     float targetRotation;
+//     float previousRotation;
+//     float interpolationProgress;
+// };
 
 class Renderer {
 public:
@@ -47,38 +49,38 @@ public:
     
     void RenderDebugUI(float deltaTime);
     
-    void OnNetworkPacket(const PacketHeader* header, const unsigned char* data);
+    // DISABLED: void OnNetworkPacket(const PacketHeader* header, const unsigned char* data);
     
     Camera& GetCamera() { return camera; }
 
 private:
-    void InitShadowMap();
-    void RenderShadowPass();
+    // DISABLED: void InitShadowMap();
+    // DISABLED: void RenderShadowPass();
     
-    Character* character = nullptr;
-    Terrain* terrain = nullptr;
-    Water* water = nullptr;
+    std::unique_ptr<Character> character;
+    std::unique_ptr<Terrain> terrain;
+    // DISABLED: Water* water = nullptr;
     Sky sky;
-    FoliageManager* foliage = nullptr;
+    // DISABLED: FoliageManager* foliage = nullptr;
     
-    Shader* characterShader = nullptr;
-    Shader* terrainShader = nullptr;
-    Shader* waterShader = nullptr;
-    Shader* skyShader = nullptr;
+    std::unique_ptr<Shader> characterShader;
+    std::unique_ptr<Shader> terrainShader;
+    // DISABLED: Shader* waterShader = nullptr;
+    std::unique_ptr<Shader> skyShader;
     
-    PostProcess* postProcess = nullptr;
+    // DISABLED: PostProcess* postProcess = nullptr;
     
-    // Shadow mapping
-    Shader* shadowDepthShader = nullptr;
-    GLuint shadowMapFBO = 0;
-    GLuint shadowMapTexture = 0;
-    glm::mat4 lightSpaceMatrix;
-    const unsigned int SHADOW_WIDTH = 2048;
-    const unsigned int SHADOW_HEIGHT = 2048;
+    // DISABLED: Shadow mapping
+    // Shader* shadowDepthShader = nullptr;
+    // GLuint shadowMapFBO = 0;
+    // GLuint shadowMapTexture = 0;
+    // glm::mat4 lightSpaceMatrix;
+    // const unsigned int SHADOW_WIDTH = 2048;
+    // const unsigned int SHADOW_HEIGHT = 2048;
     
-    // Remote players (multiplayer)
-    std::map<unsigned int, Character*> remotePlayers;
-    std::map<unsigned int, RemotePlayerData> remotePlayerData;
+    // DISABLED: Remote players (multiplayer)
+    // std::map<unsigned int, Character*> remotePlayers;
+    // std::map<unsigned int, RemotePlayerData> remotePlayerData;
     
     // Camera
     Camera camera;
@@ -99,10 +101,4 @@ private:
     int frameCount = 0;
     float currentFPS = 0.0f;
     
-    // Inventory & Items
-    Inventory* playerInventory = nullptr;
-    std::vector<WorldItem*> worldItems;
-    Model* pitchforkModel = nullptr;
-    Shader* itemShader = nullptr;
-    float pickupRange = 3.0f;
 };

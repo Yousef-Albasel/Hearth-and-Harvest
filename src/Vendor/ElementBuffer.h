@@ -8,6 +8,12 @@ public:
 	ElementBuffer(const void* data, unsigned int size);
 	~ElementBuffer();
 
+	// Non-copyable, movable
+	ElementBuffer(const ElementBuffer&) = delete;
+	ElementBuffer& operator=(const ElementBuffer&) = delete;
+	ElementBuffer(ElementBuffer&& other) noexcept;
+	ElementBuffer& operator=(ElementBuffer&& other) noexcept;
+
 	void Bind() const;
 	void Unbind() const;
 	const unsigned int GetCount() const{ return m_Count; };
