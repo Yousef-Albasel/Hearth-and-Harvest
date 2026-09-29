@@ -19,7 +19,7 @@ class Shader;
 // DISABLED: #include "engine/PostProcess.h"
 
 class Shader;
-// DISABLED: class FoliageManager;
+class FoliageManager;
 
 enum class CameraMode {
     ThirdPerson,
@@ -58,10 +58,10 @@ private:
     // DISABLED: void RenderShadowPass();
     
     std::unique_ptr<Character> character;
-    std::unique_ptr<Terrain> terrain;
+    Terrain *terrain;
     // DISABLED: Water* water = nullptr;
     Sky sky;
-    // DISABLED: FoliageManager* foliage = nullptr;
+    FoliageManager* foliage = nullptr;
     
     std::unique_ptr<Shader> characterShader;
     std::unique_ptr<Shader> terrainShader;

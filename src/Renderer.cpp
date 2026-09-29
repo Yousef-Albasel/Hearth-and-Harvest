@@ -2,7 +2,7 @@
 #include "imgui/imgui.h"
 #include <filesystem>
 // DISABLED: #include "NetworkManager.h"
-// DISABLED: #include "FoliageManager.h"
+#include "FoliageManager.h"
 #include <cmath>
 #include <exception>
 
@@ -26,7 +26,7 @@ void Renderer::Init() {
     character->worldPosition = glm::vec3(0.0f, 30.0f, 0.0f);
     characterShader = std::make_unique<Shader>("../src/res/shaders/character.shader");
 
-    terrain = std::make_unique<Terrain>();
+    terrain = new Terrain();
     terrain->Init(32.0f, 33);
     terrain->SetNoiseParams(0.02f, 4.0f);
     terrain->SetHillParams(0.005f, 30.0f, 2.0f);
@@ -37,8 +37,8 @@ void Renderer::Init() {
     // water->Init(-20.0f, 512.0f);
     
     // DISABLED: Foliage (grass + trees)
-    // foliage = new FoliageManager();
-    // foliage->Init(terrain);
+    foliage = new FoliageManager();
+    foliage->Init(terrain);
     
     terrainShader = std::make_unique<Shader>("../src/res/shaders/terrain.shader");
 
@@ -70,7 +70,7 @@ void Renderer::Render() {
     
     // Update character physics
     character->Update(deltaTime);
-
+    foliage->Update(camera.getCameraPos(), terrain);
     // Get terrain height at character position for collision
     float terrainHeight = terrain->GetHeightAt(character->worldPosition.x, character->worldPosition.z);
     const float characterHeightOffset = 1.25f;
@@ -129,9 +129,10 @@ void Renderer::Render() {
 void Renderer::Clean() {
     character.reset();
     characterShader.reset();
-    terrain.reset();
     terrainShader.reset();
     skyShader.reset();
+    delete foliage;
+    delete terrain;
 }
 
 void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
