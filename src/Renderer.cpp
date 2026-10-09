@@ -1,7 +1,6 @@
 #include "Renderer.h"
 #include "imgui/imgui.h"
 #include <filesystem>
-// DISABLED: #include "NetworkManager.h"
 #include "FoliageManager.h"
 #include <cmath>
 #include <exception>
@@ -23,22 +22,11 @@ void Renderer::Init() {
     character = std::make_unique<Character>();
     character->Init();
     character->SetState(CharacterState::Idle);
-    character->worldPosition = glm::vec3(0.0f, 30.0f, 0.0f);
+    character->worldPosition = glm::vec3(0.0f, 5.0f, 0.0f);
     characterShader = std::make_unique<Shader>("../src/res/shaders/character.shader");
 
-    terrain = new Terrain();
-    terrain->Init(32.0f, 33);
-    terrain->SetNoiseParams(0.02f, 4.0f);
-    terrain->SetHillParams(0.005f, 30.0f, 2.0f);
-    terrain->SetWaterParams(-20.0f, 3.0f);
-    
-    // DISABLED: Water
-    // water = new Water();
-    // water->Init(-20.0f, 512.0f);
-    
-    // DISABLED: Foliage (grass + trees)
-    foliage = new FoliageManager();
-    foliage->Init(terrain);
+    farm = new Farm();
+    farm->Init(32,2.0f);
     
     terrainShader = std::make_unique<Shader>("../src/res/shaders/terrain.shader");
 
@@ -47,7 +35,7 @@ void Renderer::Init() {
     skyShader = std::make_unique<Shader>("../src/res/shaders/sky.shader");
     
     std::cout << "Scene centered at origin (0, 0, 0)" << std::endl;
-    std::cout << "Terrain system initialized" << std::endl;
+    std::cout << "Terrain: " << farm->GetWorldSize() << "x" << farm->GetWorldSize() << " flat grid" << std::endl;
     std::cout << "Character at: " << character->worldPosition.x << ", " 
               << character->worldPosition.y << ", " << character->worldPosition.z << std::endl;
 }
@@ -68,11 +56,22 @@ void Renderer::Render() {
     
     sky.Update(deltaTime);
     
+    // Update farm crop growth
+    farm->Update(deltaTime);
+    
+    // Update interaction message timer
+    if (interactionMessageTimer > 0.0f) {
+        interactionMessageTimer -= deltaTime;
+        if (interactionMessageTimer <= 0.0f) {
+            interactionMessage.clear();
+        }
+    }
+    
     // Update character physics
     character->Update(deltaTime);
-    foliage->Update(camera.getCameraPos(), terrain);
+    
     // Get terrain height at character position for collision
-    float terrainHeight = terrain->GetHeightAt(character->worldPosition.x, character->worldPosition.z);
+    float terrainHeight = farm->GetHeightAt(character->worldPosition.x, character->worldPosition.z);
     const float characterHeightOffset = 1.25f;
     float characterFeetY = character->worldPosition.y - characterHeightOffset;
 
@@ -84,15 +83,11 @@ void Renderer::Render() {
         if(character->physics.velocity.y <= 0.0f) 
             character->physics.isGrounded = false;
     }
-    
-    terrain->Update(camera.getCameraPos(), deltaTime);
 
     glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1280.0f / 720.0f, 0.1f, 1000.0f);
     glm::mat4 view = camera.getViewMatrix();
     glm::vec3 sunDirection = glm::normalize(glm::vec3(0.5f, 0.8f, -0.5f));
-    // Warm sun color (golden)
     glm::vec3 sunColor = glm::vec3(1.1f, 0.95f, 0.8f); 
-    // Cool ambient color (brighter blue)
     glm::vec3 ambientColor = glm::vec3(0.35f, 0.4f, 0.55f);
 
     glm::vec3 cameraPosition = camera.getCameraPos();
@@ -116,7 +111,9 @@ void Renderer::Render() {
     terrainShader->SetUniform1f("fogStart", fogStart);
     terrainShader->SetUniform1f("fogEnd", fogEnd);
     terrainShader->SetUniform1i("fogType", fogType);
-    terrain->Render(*terrainShader, view, projection);
+    
+    float time = (float)glfwGetTime();
+    farm->Render(*terrainShader, view, projection,cameraPosition,sunDirection,sunColor,ambientColor,fogColor,fogDensity,fogStart,fogEnd,time);
                    
     characterShader->Bind();
     characterShader->SetUniform3v("fogColor", fogColor);
@@ -124,6 +121,78 @@ void Renderer::Render() {
     characterShader->SetUniform1f("fogStart", fogStart);
     characterShader->SetUniform1f("fogEnd", fogEnd);
     character->Render(*characterShader, view, projection);
+    RenderFarmHUD();
+}
+
+void Renderer::RenderFarmHUD()
+{
+    float px = character->worldPosition.x;
+    float pz = character->worldPosition.z;
+    
+    bool onFarm = farm->IsOnFarmPlot(px, pz);
+    
+    if (onFarm || !interactionMessage.empty())
+    {
+        // Position HUD at bottom center of screen
+        ImVec2 windowSize(350, 0);
+        ImGui::SetNextWindowPos(ImVec2(640 - windowSize.x * 0.5f, 600), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(windowSize.x, 0), ImGuiCond_Always);
+        
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.65f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.7f, 0.3f, 0.8f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 10));
+        
+        ImGui::Begin("FarmHUD", nullptr, 
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | 
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_AlwaysAutoResize);
+        
+        if (onFarm)
+        {
+            std::string status = farm->GetTileStatusText(px, pz);
+            std::string hint = farm->GetInteractionHint(px, pz);
+            
+            if (!status.empty())
+            {
+                // Status with colored icon
+                TileType type = farm->GetTileTypeAt(px, pz);
+                ImVec4 statusColor;
+                const char* icon = "";
+                
+                switch (type)
+                {
+                case TileType::Plot:     statusColor = ImVec4(0.7f, 0.5f, 0.3f, 1.0f); icon = "[ ]"; break;
+                case TileType::Seeded:   statusColor = ImVec4(0.9f, 0.8f, 0.4f, 1.0f); icon = "[.]"; break;
+                case TileType::Watered:  statusColor = ImVec4(0.4f, 0.6f, 0.9f, 1.0f); icon = "[~]"; break;
+                case TileType::Growing:  statusColor = ImVec4(0.5f, 0.8f, 0.4f, 1.0f); icon = "[^]"; break;
+                case TileType::Grown:    statusColor = ImVec4(0.9f, 0.85f, 0.3f, 1.0f); icon = "[*]"; break;
+                case TileType::Withered: statusColor = ImVec4(0.7f, 0.4f, 0.3f, 1.0f); icon = "[x]"; break;
+                default: statusColor = ImVec4(1, 1, 1, 1); icon = ""; break;
+                }
+                
+                ImGui::TextColored(statusColor, "%s %s", icon, status.c_str());
+            }
+            
+            if (!hint.empty())
+            {
+                ImGui::TextColored(ImVec4(0.8f, 0.9f, 0.8f, 0.9f), "%s", hint.c_str());
+            }
+        }
+        
+        // Show interaction message (fades out)
+        if (!interactionMessage.empty() && interactionMessageTimer > 0.0f)
+        {
+            float alpha = std::min(interactionMessageTimer / 0.5f, 1.0f);
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, alpha), "%s", interactionMessage.c_str());
+        }
+        
+        ImGui::End();
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor(2);
+    }
 }
 
 void Renderer::Clean() {
@@ -131,8 +200,8 @@ void Renderer::Clean() {
     characterShader.reset();
     terrainShader.reset();
     skyShader.reset();
-    delete foliage;
-    delete terrain;
+    delete farm;
+    farm = nullptr;
 }
 
 void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
@@ -145,6 +214,24 @@ void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
     }
     if (glfwGetKey(window, GLFW_KEY_F1) == GLFW_RELEASE) {
         f1Pressed = false;
+    }
+
+    // Handle E key for farm interaction (works in both modes)
+    if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS && !eKeyPressed) {
+        eKeyPressed = true;
+        InteractionResult result = farm->Interact(
+            character->worldPosition.x, character->worldPosition.z
+        );
+        if (!result.message.empty()) {
+            interactionMessage = result.message;
+            interactionMessageTimer = 2.5f;
+            if (result.success) {
+                std::cout << "[Farm] " << result.message << std::endl;
+            }
+        }
+    }
+    if (glfwGetKey(window, GLFW_KEY_E) == GLFW_RELEASE) {
+        eKeyPressed = false;
     }
 
     if (showDebugWindow) {
@@ -350,6 +437,20 @@ void Renderer::RenderDebugUI(float deltaTime) {
         ImGui::Text("AABB Min: (%.2f, %.2f, %.2f)", charAABB.min.x, charAABB.min.y, charAABB.min.z);
         ImGui::Text("AABB Max: (%.2f, %.2f, %.2f)", charAABB.max.x, charAABB.max.y, charAABB.max.z);
     }
+    
+    if (ImGui::CollapsingHeader("Farm Status", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float px = character->worldPosition.x;
+        float pz = character->worldPosition.z;
+        bool onFarm = farm->IsOnFarmPlot(px, pz);
+        ImGui::Text("On Farm Plot: %s", onFarm ? "YES" : "NO");
+        
+        if (onFarm) {
+            std::string status = farm->GetTileStatusText(px, pz);
+            std::string hint = farm->GetInteractionHint(px, pz);
+            ImGui::Text("Plot Status: %s", status.c_str());
+            ImGui::Text("Action: %s", hint.c_str());
+        }
+    }
 
     if (ImGui::CollapsingHeader("Controls")) {
         ImGui::Text("Camera:");
@@ -357,6 +458,10 @@ void Renderer::RenderDebugUI(float deltaTime) {
         ImGui::BulletText("Space - Jump");
         ImGui::BulletText("Shift - Run");
         ImGui::BulletText("Mouse - Look Around");
+        ImGui::Separator();
+        ImGui::Text("Farming:");
+        ImGui::BulletText("E - Interact with farm plot");
+        ImGui::BulletText("Walk to farm area near center");
         ImGui::Separator();
         ImGui::Text("Interface:");
         ImGui::BulletText("F1 - Toggle Debug Window");

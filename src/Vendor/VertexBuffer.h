@@ -12,7 +12,7 @@ public:
 	VertexBuffer& operator=(const VertexBuffer&) = delete;
 	VertexBuffer(VertexBuffer&& other) noexcept;
 	VertexBuffer& operator=(VertexBuffer&& other) noexcept;
-
+	void UpdateData(const void* data, unsigned int size);
 	void Bind() const;
 	void Unbind() const;
 };

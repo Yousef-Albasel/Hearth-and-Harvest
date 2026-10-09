@@ -8,23 +8,17 @@ layout(location = 2) in vec3 color;
 uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
-uniform mat4 u_LightSpaceMatrix;
 
 out vec3 fragPos;
 out vec3 fragNormal;
 out vec3 fragColor;
-out vec4 fragPosLightSpace;
 
 void main()
 {
     vec4 worldPos = model * vec4(position, 1.0);
     fragPos = vec3(worldPos);
-    
-    // Normal matrix to handle scaling correctly
     fragNormal = mat3(transpose(inverse(model))) * normal;
-    
     fragColor = color;
-    fragPosLightSpace = u_LightSpaceMatrix * worldPos;
     gl_Position = projection * view * worldPos;
 }
 
@@ -34,24 +28,20 @@ void main()
 in vec3 fragPos;
 in vec3 fragNormal;
 in vec3 fragColor;
-in vec4 fragPosLightSpace;
 
 out vec4 FragColor;
 
-uniform vec3 lightDirection; // Direction of the sun/directional light
-uniform vec3 lightColor;     // Color/Intensity of the sun
-uniform vec3 ambientColor;   // Ambient light color
-uniform vec3 viewPos;        // Camera Position (for Specular and fog)
-
-// Shadow mapping
-uniform sampler2D u_ShadowMap;
+uniform vec3 lightDirection;
+uniform vec3 lightColor;
+uniform vec3 ambientColor;
+uniform vec3 viewPos;
 
 // Fog parameters
-uniform vec3 fogColor;       // Color of the fog (e.g., light blue/gray)
-uniform float fogDensity;    // Density of the fog (controls falloff)
-uniform float fogStart;      // Distance where fog starts (linear fog)
-uniform float fogEnd;        // Distance where fog is fully opaque (linear fog)
-uniform int fogType;         // 0 = linear, 1 = exponential, 2 = exponential squared
+uniform vec3 fogColor;
+uniform float fogDensity;
+uniform float fogStart;
+uniform float fogEnd;
+uniform int fogType;
 
 // --- Noise Functions ---
 vec2 hash(vec2 p) {
@@ -70,138 +60,123 @@ float noise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float fbm(vec2 p) {
-    float v = 0.0, a = 0.5;
-    for (int i = 0; i < 3; i++) {
-        v += a * noise(p);
-        p *= 2.0;
-        a *= 0.5;
-    }
-    return v;
-}
-
-// Fog calculation functions
+// Fog calculation
 float calculateFog(float distance) {
     float fogFactor = 0.0;
     
     if (fogType == 0) {
-        // Linear fog
         fogFactor = (fogEnd - distance) / (fogEnd - fogStart);
     }
     else if (fogType == 1) {
-        // Exponential fog
         fogFactor = exp(-fogDensity * distance);
     }
     else if (fogType == 2) {
-        // Exponential squared fog (more realistic)
         fogFactor = exp(-pow(fogDensity * distance, 2.0));
     }
     
     return clamp(fogFactor, 0.0, 1.0);
 }
 
-// Shadow calculation with PCF (Percentage Closer Filtering)
-float calculateShadow(vec4 fragPosLightSpace, vec3 normal, vec3 lightDir) {
-    // Perform perspective divide
-    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-    // Transform to [0,1] range
-    projCoords = projCoords * 0.5 + 0.5;
-    
-    // Check if outside shadow map bounds
-    if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0)
-        return 1.0;
-    
-    // Get closest depth from light's perspective
-    float closestDepth = texture(u_ShadowMap, projCoords.xy).r;
-    float currentDepth = projCoords.z;
-    
-    // Calculate bias based on surface angle to light
-    float bias = max(0.005 * (1.0 - dot(normal, lightDir)), 0.002);
-    
-    // PCF - sample neighboring texels for soft shadows
-    float shadow = 0.0;
-    vec2 texelSize = 1.0 / textureSize(u_ShadowMap, 0);
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-            float pcfDepth = texture(u_ShadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
-            shadow += currentDepth - bias > pcfDepth ? 0.5 : 1.0;
-        }
-    }
-    shadow /= 9.0;
-    
-    return shadow;
+// Detect if this fragment is a farm plot (brown soil) vs grass (green)
+bool isFarmPlot(vec3 col) {
+    // Farm plots have low green channel relative to red, and low blue
+    return (col.g < 0.4 && col.r > 0.15);
 }
 
 void main()
 {
-    // 1. Setup Vectors
     vec3 lightDir = normalize(lightDirection);
     vec3 viewDir = normalize(viewPos - fragPos);
+    vec3 N = normalize(fragNormal);
 
-    // 2. Flat shading: Compute face normal from position derivatives for low-poly look
-    vec3 N = normalize(cross(dFdx(fragPos), dFdy(fragPos)));
+    vec2 uv = fragPos.xz;
+    vec3 albedo;
+    
+    if (isFarmPlot(fragColor)) {
+        // === FARM PLOT RENDERING ===
+        // Tilled soil with furrow lines
+        float furrows = sin(uv.x * 12.0) * 0.5 + 0.5;
+        furrows = pow(furrows, 3.0); // Sharpen the furrow lines
+        
+        // Soil texture noise
+        float soilNoise1 = noise(uv * 15.0);
+        float soilNoise2 = noise(uv * 30.0 + vec2(100.0));
+        float soilDetail = soilNoise1 * 0.6 + soilNoise2 * 0.4;
+        
+        // Pebble-like details
+        float pebbles = noise(uv * 50.0);
+        pebbles = smoothstep(0.6, 0.7, pebbles);
+        
+        // Base soil color with variation
+        vec3 darkSoil = fragColor * 0.8;
+        vec3 lightSoil = fragColor * 1.15;
+        vec3 pebblyColor = fragColor * vec3(1.1, 1.05, 0.95);
+        
+        albedo = mix(darkSoil, lightSoil, soilDetail);
+        albedo = mix(albedo, darkSoil * 0.85, furrows * 0.4); // Furrow shadows
+        albedo = mix(albedo, pebblyColor, pebbles * 0.2);
+        
+        // Moisture shimmer for wet soil (darker colors indicate wet)
+        if (fragColor.r < 0.28) {
+            // Wet soil - add slight sheen
+            float wetShimmer = pow(max(dot(N, normalize(lightDir + viewDir)), 0.0), 16.0);
+            albedo += vec3(0.03) * wetShimmer;
+            albedo *= 0.92; // Darken slightly when wet
+        }
+        
+        // Withered plot indicator (higher red, brownish)
+        if (fragColor.r > 0.38 && fragColor.g < 0.35) {
+            // Add cracked earth pattern
+            float crackNoise = noise(uv * 8.0);
+            float cracks = smoothstep(0.45, 0.5, crackNoise);
+            albedo = mix(albedo, albedo * 0.7, cracks * 0.5);
+        }
+        
+        // Grown plot (greenish tint)
+        if (fragColor.g > 0.45) {
+            // Rich fertile look
+            float fertility = noise(uv * 10.0) * 0.15;
+            albedo += vec3(-0.02, fertility, -0.01);
+        }
+    }
+    else {
+        // === GRASS RENDERING ===
+        // Procedural grass leaf detail on the ground
+        float blade1 = noise(uv * 8.0 + vec2(0.0, fragPos.x * 0.3));
+        float blade2 = noise(uv * 12.0 + vec2(fragPos.z * 0.5, 0.0));
+        float blade3 = noise(uv * 20.0 + vec2(fragPos.x * 0.2, fragPos.z * 0.4));
+        float grassDetail = blade1 * 0.5 + blade2 * 0.3 + blade3 * 0.2;
 
-    // 3. Procedural grass leaf detail
-    // Fine-scale directional strokes to simulate small grass blades on the ground
-    vec2 grassUV = fragPos.xz;
-    
-    // Multiple scales of grass blade patterns
-    float blade1 = noise(grassUV * 8.0 + vec2(0.0, fragPos.x * 0.3));
-    float blade2 = noise(grassUV * 12.0 + vec2(fragPos.z * 0.5, 0.0));
-    float blade3 = noise(grassUV * 20.0 + vec2(fragPos.x * 0.2, fragPos.z * 0.4));
-    
-    // Combine blades at different scales for a natural look
-    float grassDetail = blade1 * 0.5 + blade2 * 0.3 + blade3 * 0.2;
-    
-    // Create small directional grass leaf shapes
-    float leafShape = noise(vec2(grassUV.x * 15.0 + grassUV.y * 3.0, grassUV.y * 6.0));
-    float leafShape2 = noise(vec2(grassUV.x * 4.0 - grassUV.y * 10.0, grassUV.x * 8.0));
-    float leaves = max(leafShape, leafShape2);
-    
-    // Subtle normal perturbation from grass detail (very gentle)
-    float eps = 0.05;
-    float gX = noise((grassUV + vec2(eps, 0.0)) * 12.0);
-    float gZ = noise((grassUV + vec2(0.0, eps)) * 12.0);
-    vec3 bump = normalize(vec3((grassDetail - gX) * 0.5, 1.0, (grassDetail - gZ) * 0.5));
-    N = normalize(mix(N, bump, 0.02));
+        float leafShape = noise(vec2(uv.x * 15.0 + uv.y * 3.0, uv.y * 6.0));
+        float leafShape2 = noise(vec2(uv.x * 4.0 - uv.y * 10.0, uv.x * 8.0));
+        float leaves = max(leafShape, leafShape2);
 
-    // 4. Color Mixing (Albedo) - Grass leaf tones
-    // Base color with subtle warm/cool green variation
-    vec3 darkGreen = fragColor * 0.85;
-    vec3 lightGreen = fragColor * 1.1;
-    vec3 warmGreen = fragColor * vec3(1.05, 1.0, 0.9); // Slightly yellow-warm
-    
-    // Mix based on grass blade detail
-    vec3 albedo = mix(darkGreen, lightGreen, grassDetail);
-    
-    // Add individual leaf highlights
-    float leafHighlight = smoothstep(0.55, 0.7, leaves);
-    albedo = mix(albedo, warmGreen, leafHighlight * 0.3);
-    
-    // Very subtle darker gaps between grass blades
-    float gaps = smoothstep(0.3, 0.35, grassDetail);
-    albedo = mix(albedo * 0.9, albedo, gaps);
-    
-    // 5. Calculate shadow
-    float shadow = calculateShadow(fragPosLightSpace, N, lightDir);
-    
-    // 6. Lighting Calculation (Ambient, Diffuse, Specular)
+        // Color mixing
+        vec3 darkGreen = fragColor * 0.85;
+        vec3 lightGreen = fragColor * 1.1;
+        vec3 warmGreen = fragColor * vec3(1.05, 1.0, 0.9);
+        
+        albedo = mix(darkGreen, lightGreen, grassDetail);
+        float leafHighlight = smoothstep(0.55, 0.7, leaves);
+        albedo = mix(albedo, warmGreen, leafHighlight * 0.3);
+        float gaps = smoothstep(0.3, 0.35, grassDetail);
+        albedo = mix(albedo * 0.9, albedo, gaps);
+    }
+
+    // Lighting (no shadows)
     vec3 ambient = albedo * ambientColor;
-
     float diffIntensity = max(dot(N, lightDir), 0.0);
-    vec3 diffuse = albedo * lightColor * diffIntensity * 0.8 * shadow;
+    vec3 diffuse = albedo * lightColor * diffIntensity * 0.8;
     
     vec3 halfwayDir = normalize(lightDir + viewDir);
     float specIntensity = pow(max(dot(N, halfwayDir), 0.0), 32.0); 
-    vec3 specular = lightColor * vec3(0.4) * specIntensity * shadow;
+    vec3 specular = lightColor * vec3(0.4) * specIntensity;
 
-    // Combine lighting
     vec3 result = ambient + diffuse + specular;
 
-    // 7. Apply Fog
+    // Fog
     float distance = length(viewPos - fragPos);
     float fogFactor = calculateFog(distance);
-    
     vec3 finalColor = mix(fogColor, result, fogFactor);
 
     FragColor = vec4(finalColor, 1.0);
