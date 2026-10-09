@@ -16,7 +16,7 @@ file(GLOB_RECURSE SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/character/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Farm.cpp"
-
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/NPC/NPC.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
     
@@ -28,6 +28,8 @@ file(GLOB_RECURSE HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Farm.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/NPC/NPC.h"
+
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
 )
 

@@ -45,14 +45,7 @@ uniform vec3 lightColor;
 uniform vec3 ambientColor;
 uniform vec3 viewPos;
 
-uniform vec3 fogColor;
-uniform float fogDensity;
-uniform float fogStart;
-uniform float fogEnd;
 
-float calculateFog(float distance) {
-    return clamp(exp(-fogDensity * distance), 0.0, 1.0);
-}
 
 void main()
 {
@@ -75,10 +68,5 @@ void main()
     
     vec3 result = ambient + diffuse + scatter;
     
-    // Fog
-    float distance = length(viewPos - fragPos);
-    float fogFactor = calculateFog(distance);
-    vec3 finalColor = mix(fogColor, result, fogFactor);
-    
-    FragColor = vec4(finalColor, 1.0);
+    FragColor = vec4(result, 1.0);
 }

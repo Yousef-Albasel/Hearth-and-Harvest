@@ -315,10 +315,6 @@ void Farm::Render(
     const glm::vec3& sunDirection,
     const glm::vec3& sunColor,
     const glm::vec3& ambientColor,
-    const glm::vec3& fogColor,
-    float fogDensity,
-    float fogStart,
-    float fogEnd,
     float time)
 {
     terrainShader.Bind();
@@ -327,23 +323,17 @@ void Farm::Render(
     terrainShader.SetUniform3v("lightColor", sunColor);
     terrainShader.SetUniform3v("ambientColor", ambientColor);
     terrainShader.SetUniform3v("viewPos", cameraPosition);
-    terrainShader.SetUniform3v("fogColor", fogColor);
-    terrainShader.SetUniform1f("fogDensity", fogDensity);
-    terrainShader.SetUniform1f("fogStart", fogStart);
-    terrainShader.SetUniform1f("fogEnd", fogEnd);
-    terrainShader.SetUniform1i("fogType", 1);
 
     terrain.Render(terrainShader, view, projection);
 
     foliage.Render(
         view, projection,
         cameraPosition, sunDirection, sunColor, ambientColor,
-        fogColor, fogDensity, fogStart, fogEnd, time
+        time
     );
     
     // Render crops on plots
-    RenderCrops(view, projection, cameraPosition, sunDirection, sunColor, ambientColor,
-                fogColor, fogDensity, fogStart, fogEnd, time);
+    RenderCrops(view, projection, cameraPosition, sunDirection, sunColor, ambientColor, time);
 }
 
 void Farm::BuildCropMesh()
@@ -511,10 +501,6 @@ void Farm::RenderCrops(
     const glm::vec3& sunDirection,
     const glm::vec3& sunColor,
     const glm::vec3& ambientColor,
-    const glm::vec3& fogColor,
-    float fogDensity,
-    float fogStart,
-    float fogEnd,
     float time)
 {
     UpdateCropMesh();
@@ -530,10 +516,6 @@ void Farm::RenderCrops(
     cropShader->SetUniform3v("lightColor", sunColor);
     cropShader->SetUniform3v("ambientColor", ambientColor);
     cropShader->SetUniform3v("viewPos", cameraPosition);
-    cropShader->SetUniform3v("fogColor", fogColor);
-    cropShader->SetUniform1f("fogDensity", fogDensity);
-    cropShader->SetUniform1f("fogStart", fogStart);
-    cropShader->SetUniform1f("fogEnd", fogEnd);
     cropShader->SetUniform1f("time", time);
     
     glDisable(GL_CULL_FACE);
@@ -568,4 +550,20 @@ bool Farm::IsInBounds(float worldX, float worldZ) const
 float Farm::GetWorldSize() const
 {
     return terrain.GetWorldSize();
+}
+
+void Farm::ResolveTerrainCollision(glm::vec3& position, PhysicsComponent& physics, float heightOffset) const
+{
+    float terrainHeight = GetHeightAt(position.x, position.z);
+    float feetY = position.y - heightOffset;
+
+    if (feetY < terrainHeight) {
+        position.y = terrainHeight + heightOffset;
+        physics.velocity.y = 0.0f;
+        physics.isGrounded = true;
+    } else {
+        if (physics.velocity.y <= 0.0f) {
+            physics.isGrounded = false;
+        }
+    }
 }

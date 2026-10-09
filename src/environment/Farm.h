@@ -2,6 +2,7 @@
 
 #include "Terrain.h"
 #include "FoliageManager.h"
+#include "engine/aabb.h"
 #include <string>
 
 struct InteractionResult {
@@ -28,10 +29,6 @@ public:
         const glm::vec3& sunDirection,
         const glm::vec3& sunColor,
         const glm::vec3& ambientColor,
-        const glm::vec3& fogColor,
-        float fogDensity,
-        float fogStart,
-        float fogEnd,
         float time
     );
 
@@ -43,10 +40,6 @@ public:
         const glm::vec3& sunDirection,
         const glm::vec3& sunColor,
         const glm::vec3& ambientColor,
-        const glm::vec3& fogColor,
-        float fogDensity,
-        float fogStart,
-        float fogEnd,
         float time
     );
 
@@ -63,6 +56,8 @@ public:
     std::string GetTileStatusText(float worldX, float worldZ) const;
     std::string GetInteractionHint(float worldX, float worldZ) const;
     
+    void ResolveTerrainCollision(glm::vec3& position, PhysicsComponent& physics, float heightOffset = 1.25f) const;
+
     Terrain& GetTerrain() { return terrain; }
 
 private:

@@ -9,7 +9,7 @@
 #include "Farm.h"
 #include "Sky.h"
 #include "Vendor/Shader.h"
-
+class NPC;
 class FoliageManager;
 
 enum class CameraMode {
@@ -55,7 +55,8 @@ private:
     double lastX = 640.0, lastY = 360.0;
     float mouseSensitivity = 0.5f;
     float movementSpeed = 50.0f;
-    
+    std::unique_ptr<NPC> npc;
+
     // Debug stats
     float fpsTimer = 0.0f;
     int frameCount = 0;

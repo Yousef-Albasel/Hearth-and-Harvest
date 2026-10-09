@@ -4,7 +4,7 @@
 #include "FoliageManager.h"
 #include <cmath>
 #include <exception>
-
+#include "NPC/NPC.h"
 Renderer::Renderer() 
     : camera(glm::vec3(10.0f, 5.0f, 30.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f))
 {
@@ -33,12 +33,16 @@ void Renderer::Init() {
     camera.setCameraPos(glm::vec3(10.0f, 5.0f, 30.0f));
     sky.Init();
     skyShader = std::make_unique<Shader>("../src/res/shaders/sky.shader");
+
+
+    npc = std::make_unique<NPC>();
+
+    npc->Init();
+    npc->worldPosition = glm::vec3(0.0f, 1.25f, 0.0f);
+    npc->worldRotation = 0.0f;
     
-    std::cout << "Scene centered at origin (0, 0, 0)" << std::endl;
-    std::cout << "Terrain: " << farm->GetWorldSize() << "x" << farm->GetWorldSize() << " flat grid" << std::endl;
-    std::cout << "Character at: " << character->worldPosition.x << ", " 
-              << character->worldPosition.y << ", " << character->worldPosition.z << std::endl;
 }
+
 
 void Renderer::Render() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -55,11 +59,8 @@ void Renderer::Render() {
     }
     
     sky.Update(deltaTime);
-    
-    // Update farm crop growth
     farm->Update(deltaTime);
     
-    // Update interaction message timer
     if (interactionMessageTimer > 0.0f) {
         interactionMessageTimer -= deltaTime;
         if (interactionMessageTimer <= 0.0f) {
@@ -67,21 +68,13 @@ void Renderer::Render() {
         }
     }
     
-    // Update character physics
     character->Update(deltaTime);
+    farm->ResolveTerrainCollision(character->worldPosition, character->physics);
     
-    // Get terrain height at character position for collision
-    float terrainHeight = farm->GetHeightAt(character->worldPosition.x, character->worldPosition.z);
-    const float characterHeightOffset = 1.25f;
-    float characterFeetY = character->worldPosition.y - characterHeightOffset;
-
-    if (characterFeetY < terrainHeight) {
-        character->worldPosition.y = terrainHeight + characterHeightOffset;
-        character->physics.velocity.y = 0.0f;
-        character->physics.isGrounded = true;
-    } else {
-        if(character->physics.velocity.y <= 0.0f) 
-            character->physics.isGrounded = false;
+    if (npc) {
+        npc->Update(deltaTime);
+        farm->ResolveTerrainCollision(npc->worldPosition, npc->physics);
+        npc->UpdateAABB();
     }
 
     glm::mat4 projection = glm::perspective(glm::radians(45.0f), 1280.0f / 720.0f, 0.1f, 1000.0f);
@@ -94,33 +87,22 @@ void Renderer::Render() {
 
     sky.Render(*skyShader, view, projection, sunDirection);    
     
-    // Fog Parameters
-    glm::vec3 fogColor = glm::vec3(0.6f, 0.7f, 0.8f);
-    float fogDensity = 0.007f;
-    float fogStart = 20.0f;
-    float fogEnd = 150.0f;
-    int fogType = 1; // Exponential
-    
     terrainShader->Bind();
     terrainShader->SetUniform3v("lightDirection", sunDirection);
     terrainShader->SetUniform3v("lightColor", sunColor);
     terrainShader->SetUniform3v("ambientColor", ambientColor);
     terrainShader->SetUniform3v("viewPos", cameraPosition);
-    terrainShader->SetUniform3v("fogColor", fogColor);
-    terrainShader->SetUniform1f("fogDensity", fogDensity);
-    terrainShader->SetUniform1f("fogStart", fogStart);
-    terrainShader->SetUniform1f("fogEnd", fogEnd);
-    terrainShader->SetUniform1i("fogType", fogType);
     
     float time = (float)glfwGetTime();
-    farm->Render(*terrainShader, view, projection,cameraPosition,sunDirection,sunColor,ambientColor,fogColor,fogDensity,fogStart,fogEnd,time);
+    farm->Render(*terrainShader, view, projection, cameraPosition, sunDirection, sunColor, ambientColor, time);
                    
     characterShader->Bind();
-    characterShader->SetUniform3v("fogColor", fogColor);
-    characterShader->SetUniform1f("fogDensity", fogDensity);
-    characterShader->SetUniform1f("fogStart", fogStart);
-    characterShader->SetUniform1f("fogEnd", fogEnd);
     character->Render(*characterShader, view, projection);
+    
+    if (npc) {
+        npc->Render(*characterShader, view, projection);
+    }
+
     RenderFarmHUD();
 }
 
@@ -196,10 +178,13 @@ void Renderer::RenderFarmHUD()
 }
 
 void Renderer::Clean() {
+    npc.reset();
+
     character.reset();
     characterShader.reset();
     terrainShader.reset();
     skyShader.reset();
+
     delete farm;
     farm = nullptr;
 }
@@ -334,7 +319,6 @@ void Renderer::processKeyboardInput(GLFWwindow* window, float deltaTime) {
             camera.setCameraPos(eyePos);
         }
 
-        // Movement Logic (Relative to Camera View)
         glm::vec3 forward = glm::normalize(glm::vec3(camera.getCameraFront().x, 0.0f, camera.getCameraFront().z));
         glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
  

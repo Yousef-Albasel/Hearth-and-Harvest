@@ -22,7 +22,6 @@ void FoliageManager::Init(Terrain* terrain) {
 void FoliageManager::Render(const glm::mat4& view, const glm::mat4& projection,
                             const glm::vec3& cameraPos, const glm::vec3& sunDirection, 
                             const glm::vec3& sunColor, const glm::vec3& ambientColor,
-                            const glm::vec3& fogColor, float fogDensity, float fogStart, float fogEnd,
                             float time) {
     if (grassManager && grassShader) {
         grassShader->Bind();
@@ -32,12 +31,6 @@ void FoliageManager::Render(const glm::mat4& view, const glm::mat4& projection,
         grassShader->SetUniform3v("lightDirection", sunDirection);
         grassShader->SetUniform3v("lightColor", sunColor);
         grassShader->SetUniform3v("ambientColor", ambientColor);
-        
-        // Fog
-        grassShader->SetUniform3v("fogColor", fogColor);
-        grassShader->SetUniform1f("fogDensity", fogDensity);
-        grassShader->SetUniform1f("fogStart", fogStart);
-        grassShader->SetUniform1f("fogEnd", fogEnd);
 
         grassManager->Render(*grassShader, view, projection, time);
     }

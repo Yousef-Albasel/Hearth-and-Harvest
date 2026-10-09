@@ -36,13 +36,6 @@ uniform vec3 lightColor;
 uniform vec3 ambientColor;
 uniform vec3 viewPos;
 
-// Fog parameters
-uniform vec3 fogColor;
-uniform float fogDensity;
-uniform float fogStart;
-uniform float fogEnd;
-uniform int fogType;
-
 // --- Noise Functions ---
 vec2 hash(vec2 p) {
     p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -60,22 +53,6 @@ float noise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Fog calculation
-float calculateFog(float distance) {
-    float fogFactor = 0.0;
-    
-    if (fogType == 0) {
-        fogFactor = (fogEnd - distance) / (fogEnd - fogStart);
-    }
-    else if (fogType == 1) {
-        fogFactor = exp(-fogDensity * distance);
-    }
-    else if (fogType == 2) {
-        fogFactor = exp(-pow(fogDensity * distance, 2.0));
-    }
-    
-    return clamp(fogFactor, 0.0, 1.0);
-}
 
 // Detect if this fragment is a farm plot (brown soil) vs grass (green)
 bool isFarmPlot(vec3 col) {
@@ -174,10 +151,5 @@ void main()
 
     vec3 result = ambient + diffuse + specular;
 
-    // Fog
-    float distance = length(viewPos - fragPos);
-    float fogFactor = calculateFog(distance);
-    vec3 finalColor = mix(fogColor, result, fogFactor);
-
-    FragColor = vec4(finalColor, 1.0);
+    FragColor = vec4(result, 1.0);
 }

@@ -90,10 +90,6 @@ uniform vec3 lightDirection;
 uniform vec3 lightColor;
 uniform vec3 ambientColor;
 
-uniform vec3 fogColor;
-uniform float fogDensity;
-uniform float fogStart;
-uniform float fogEnd;
 
 void main() {
     // Base gradient color
@@ -121,15 +117,11 @@ void main() {
     
     vec3 finalColor = ambient + diffuse;
     
-    // Fog (exponential)
     float dist = length(WorldPos.xz - cameraPos.xz);
-    float fogFactor = exp(-fogDensity * dist);
-    fogFactor = clamp(fogFactor, 0.0, 1.0);
-    
-    finalColor = mix(fogColor, finalColor, fogFactor);
     
     // Distance fade for alpha
-    float alpha = smoothstep(fogEnd, fogEnd - 20.0, dist);
+    float fadeEnd = 150.0;
+    float alpha = smoothstep(fadeEnd, fadeEnd - 20.0, dist);
     if (alpha < 0.01) discard;
 
     FragColor = vec4(finalColor, alpha);
