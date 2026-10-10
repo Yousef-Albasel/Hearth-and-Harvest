@@ -1,5 +1,7 @@
 #pragma once
 
+class Farm;
+
 #include <string>
 #include <memory>
 #include <map>
@@ -44,7 +46,6 @@ class NPC{
         ~NPC();
         void Init();
         void Update(float dt);
-        void Move(const glm::vec3& targetPosition, float speed, float dt);
         void Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection);
         void HandleCollision(const AABB& otherAABB);
         void ApplyForce(const glm::vec3& force);
@@ -58,5 +59,16 @@ class NPC{
         glm::mat4 GetWorldTransform() const;
         bool IsGrounded() const { return physics.isGrounded; }
         AABB GetAABB() const { return aabb; }
+
+        // Actions
+        void Move(const glm::vec3& targetPosition, float speed, float dt);
+        void Move(int x, int y, float speed, float dt);
+        void Plant(Farm* farm, const glm::vec3& targetPosition, float speed, float dt);
+        void Water(Farm* farm, const glm::vec3& targetPosition, float speed, float dt);
+        void Harvest(Farm* farm, const glm::vec3& targetPosition, float speed, float dt);
+        void Idle();
+        void Wander(const glm::vec3& targetPosition, float speed, float dt);
+
+    
 
 };

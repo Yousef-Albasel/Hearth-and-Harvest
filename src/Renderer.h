@@ -68,4 +68,11 @@ private:
     float interactionMessageTimer = 0.0f;
     
     void RenderFarmHUD();
+
+    // NPC control state
+    enum class NPCAction { None, Wander, Plant, Water, Harvest, Idle };
+    NPCAction npcCurrentAction = NPCAction::None;
+    glm::vec3 npcTargetPosition = glm::vec3(0.0f);
+    float npcSpeed = 3.0f;
+    bool npcActionFired = false; // prevents Interact from firing every frame
 };

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
+#include "environment/Farm.h"
 NPC::NPC() 
     : worldPosition(0.0f, 0.0f, 0.0f),
       worldRotation(0.0f),
@@ -12,10 +13,11 @@ NPC::NPC()
     physics.mass = 70.0f;
     physics.useGravity = true;
     
-    animations[CharacterState::Idle] = std::make_unique<IdleAnimation>();
-    animations[CharacterState::Walking] = std::make_unique<WalkAnimation>();
-    animations[CharacterState::Running] = std::make_unique<RunAnimation>();
-    animations[CharacterState::Jumping] = std::make_unique<JumpAnimation>();
+    animations[CharacterState::Idle]     = std::make_unique<IdleAnimation>();
+    animations[CharacterState::Walking]  = std::make_unique<WalkAnimation>();
+    animations[CharacterState::Running]  = std::make_unique<RunAnimation>();
+    animations[CharacterState::Jumping]  = std::make_unique<JumpAnimation>();
+    animations[CharacterState::UsingTool] = std::make_unique<ToolUseAnimation>();
 }
 
 NPC::~NPC() {
@@ -65,6 +67,40 @@ void NPC::Update(float dt) {
     UpdateAABB();
 }
 
+
+void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection) {
+    shader.Bind();
+    shader.SetUniformMat4f("view", view);
+    shader.SetUniformMat4f("projection", projection);
+    
+    skeleton.Render(shader, GetWorldTransform());
+}
+
+glm::mat4 NPC::GetWorldTransform() const {
+    glm::mat4 transform = glm::translate(glm::mat4(1.0f), worldPosition);
+    transform = glm::rotate(transform, worldRotation, glm::vec3(0.0f, 1.0f, 0.0f));
+    return transform;
+}
+
+void NPC::UpdateAABB() {
+    glm::vec3 halfSize = aabbSize * 0.5f;
+    aabb.min = worldPosition - halfSize;
+    aabb.max = worldPosition + halfSize;
+}
+
+void NPC::ApplyForce(const glm::vec3& force) {
+    physics.ApplyForce(force);
+}
+
+void NPC::HandleCollision(const AABB& otherAABB) {
+    if (CheckAABBCollision(aabb, otherAABB)) {
+        glm::vec3 penetration = GetPenetrationVector(aabb, otherAABB);
+        worldPosition += penetration;
+        UpdateAABB();
+        physics.ResolveCollision(penetration);
+    }
+}
+
 void NPC::Move(const glm::vec3& targetPosition, float speed, float dt)
 {
     glm::vec3 direction = targetPosition - worldPosition;
@@ -98,35 +134,54 @@ void NPC::Move(const glm::vec3& targetPosition, float speed, float dt)
         (1.0f - expf(-rotationSpeed * dt));
 }
 
-void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection) {
-    shader.Bind();
-    shader.SetUniformMat4f("view", view);
-    shader.SetUniformMat4f("projection", projection);
+void NPC::Plant(Farm* farm, const glm::vec3& targetPosition, float speed, float dt) {
+    glm::vec3 direction = targetPosition - worldPosition;
+    direction.y = 0.0f;
     
-    skeleton.Render(shader, GetWorldTransform());
-}
-
-glm::mat4 NPC::GetWorldTransform() const {
-    glm::mat4 transform = glm::translate(glm::mat4(1.0f), worldPosition);
-    transform = glm::rotate(transform, worldRotation, glm::vec3(0.0f, 1.0f, 0.0f));
-    return transform;
-}
-
-void NPC::UpdateAABB() {
-    glm::vec3 halfSize = aabbSize * 0.5f;
-    aabb.min = worldPosition - halfSize;
-    aabb.max = worldPosition + halfSize;
-}
-
-void NPC::ApplyForce(const glm::vec3& force) {
-    physics.ApplyForce(force);
-}
-
-void NPC::HandleCollision(const AABB& otherAABB) {
-    if (CheckAABBCollision(aabb, otherAABB)) {
-        glm::vec3 penetration = GetPenetrationVector(aabb, otherAABB);
-        worldPosition += penetration;
-        UpdateAABB();
-        physics.ResolveCollision(penetration);
+    if (glm::length(direction) > 0.1f) {
+        Move(targetPosition, speed, dt);
+    } else {
+        if (sm.current != CharacterState::UsingTool) {
+            sm.ChangeState(CharacterState::UsingTool, 0.15f);
+            if (farm) farm->Interact(targetPosition.x, targetPosition.z);
+        }
     }
+}
+
+void NPC::Water(Farm* farm, const glm::vec3& targetPosition, float speed, float dt) {
+    glm::vec3 direction = targetPosition - worldPosition;
+    direction.y = 0.0f;
+    
+    if (glm::length(direction) > 0.1f) {
+        Move(targetPosition, speed, dt);
+    } else {
+        if (sm.current != CharacterState::UsingTool) {
+            sm.ChangeState(CharacterState::UsingTool, 0.15f);
+            if (farm) farm->Interact(targetPosition.x, targetPosition.z);
+            
+        }
+    }
+}
+
+void NPC::Harvest(Farm* farm, const glm::vec3& targetPosition, float speed, float dt) {
+    glm::vec3 direction = targetPosition - worldPosition;
+    direction.y = 0.0f;
+    
+    if (glm::length(direction) > 0.1f) {
+        Move(targetPosition, speed, dt);
+    } else {
+        if (sm.current != CharacterState::UsingTool) {
+            sm.ChangeState(CharacterState::UsingTool, 0.15f);
+            if (farm) farm->Interact(targetPosition.x, targetPosition.z);
+            
+        }
+    }
+}
+
+void NPC::Idle() {
+    sm.ChangeState(CharacterState::Idle, 0.25f);
+}
+
+void NPC::Wander(const glm::vec3& targetPosition, float speed, float dt) {
+    Move(targetPosition, speed, dt);
 }

@@ -40,6 +40,8 @@ void Renderer::Init() {
     npc->Init();
     npc->worldPosition = glm::vec3(0.0f, 1.25f, 0.0f);
     npc->worldRotation = 0.0f;
+
+    
     
 }
 
@@ -101,6 +103,28 @@ void Renderer::Render() {
     
     if (npc) {
         npc->Render(*characterShader, view, projection);
+
+        // Dispatch current NPC action
+        switch (npcCurrentAction) {
+        case NPCAction::Plant:
+            npc->Plant(farm, npcTargetPosition, npcSpeed, deltaTime);
+            break;
+        case NPCAction::Water:
+            npc->Water(farm, npcTargetPosition, npcSpeed, deltaTime);
+            break;
+        case NPCAction::Harvest:
+            npc->Harvest(farm, npcTargetPosition, npcSpeed, deltaTime);
+            break;
+        case NPCAction::Wander:
+            npc->Wander(npcTargetPosition, npcSpeed, deltaTime);
+            break;
+        case NPCAction::Idle:
+            npc->Idle();
+            npcCurrentAction = NPCAction::None;
+            break;
+        default:
+            break;
+        }
     }
 
     RenderFarmHUD();
@@ -434,6 +458,60 @@ void Renderer::RenderDebugUI(float deltaTime) {
             ImGui::Text("Plot Status: %s", status.c_str());
             ImGui::Text("Action: %s", hint.c_str());
         }
+    }
+
+    if (npc && ImGui::CollapsingHeader("NPC Controls", ImGuiTreeNodeFlags_DefaultOpen)) {
+        glm::vec3 npcPos = npc->worldPosition;
+        ImGui::Text("Position: (%.2f, %.2f, %.2f)", npcPos.x, npcPos.y, npcPos.z);
+        
+        const char* stateNames[] = { "Idle", "Walking", "Running", "UsingTool", "Jumping" };
+        int stateIdx = (int)npc->GetCurrentState();
+        if (stateIdx >= 0 && stateIdx < 5)
+            ImGui::Text("State: %s", stateNames[stateIdx]);
+
+        ImGui::Separator();
+        ImGui::Text("Target Position:");
+        ImGui::DragFloat3("##npc_target", &npcTargetPosition.x, 0.5f);
+        ImGui::SliderFloat("Speed##npc", &npcSpeed, 1.0f, 15.0f);
+        ImGui::Separator();
+
+        static int farmTileX = 0, farmTileZ = 0;
+        ImGui::Text("Pick Farm Tile (relative):");
+        ImGui::SliderInt("Tile X##npc", &farmTileX, 0, 3);
+        ImGui::SliderInt("Tile Z##npc", &farmTileZ, 0, 3);
+        if (ImGui::Button("Set Target to Tile")) {
+            float halfSize = 32.0f;
+            float tileSize = 2.0f;
+            int baseTileX = 16 - 2;
+            int baseTileZ = 16 - 2;
+            npcTargetPosition.x = -halfSize + (baseTileX + farmTileX) * tileSize + tileSize * 0.5f;
+            npcTargetPosition.z = -halfSize + (baseTileZ + farmTileZ) * tileSize + tileSize * 0.5f;
+            npcTargetPosition.y = farm->GetHeightAt(npcTargetPosition.x, npcTargetPosition.z) + 1.25f;
+        }
+
+        ImGui::Separator();
+        ImGui::Text("Actions:");
+        if (ImGui::Button("Plant##npc"))  { npcCurrentAction = NPCAction::Plant;   npcActionFired = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Water##npc"))  { npcCurrentAction = NPCAction::Water;   npcActionFired = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Harvest##npc")){ npcCurrentAction = NPCAction::Harvest; npcActionFired = false; }
+        if (ImGui::Button("Wander##npc")) { npcCurrentAction = NPCAction::Wander;  npcActionFired = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Idle##npc"))   { npcCurrentAction = NPCAction::Idle;    npcActionFired = false; }
+        ImGui::SameLine();
+        if (ImGui::Button("Stop##npc"))   { npcCurrentAction = NPCAction::None; }
+
+        const char* actionLabel = "None";
+        switch (npcCurrentAction) {
+        case NPCAction::Plant:   actionLabel = "Plant";   break;
+        case NPCAction::Water:   actionLabel = "Water";   break;
+        case NPCAction::Harvest: actionLabel = "Harvest"; break;
+        case NPCAction::Wander:  actionLabel = "Wander";  break;
+        case NPCAction::Idle:    actionLabel = "Idle";    break;
+        default: break;
+        }
+        ImGui::Text("Current Action: %s", actionLabel);
     }
 
     if (ImGui::CollapsingHeader("Controls")) {
