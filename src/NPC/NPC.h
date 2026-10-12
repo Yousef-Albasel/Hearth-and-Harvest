@@ -19,10 +19,12 @@ class Farm;
 #include "character/StateMachine.h"
 #include "character/Skeleton.h"
 #include "engine/aabb.h"
+#include "character/CharacterModel.h"
+
 class NPC{
     private:
         std::string m_name;
-        // Components
+        // Components - keep skeleton for animation data (rotations)
         Skeleton skeleton;
         StateMachine sm;
         PhysicsComponent physics;
@@ -37,7 +39,18 @@ class NPC{
         
         // Animation
         float animationTime;
+        std::string previewAnimation;
+        float previewTime = 0.0f;
+        float previewSpeed = 1.0f;
+        bool previewLoop = true;
         std::map<CharacterState, std::unique_ptr<Animation>> animations;
+
+        // 3D Model
+        std::unique_ptr<CharacterModel> characterModel;
+        ModelType currentModelType;
+        float modelScale;
+        bool useModel;  // true = render FBX model, false = render skeleton boxes
+
         friend class Renderer;
     
     public:
@@ -53,12 +66,20 @@ class NPC{
         CharacterState GetCurrentState() const { return sm.current; }
         float GetAnimationTime() const { return animationTime; }
         void SetState(CharacterState newState) { 
+            previewAnimation.clear();
             sm.ChangeState(newState, 0.15f); 
         }
         
         glm::mat4 GetWorldTransform() const;
         bool IsGrounded() const { return physics.isGrounded; }
         AABB GetAABB() const { return aabb; }
+
+        // Model management
+        void LoadModel(ModelType type);
+        ModelType GetModelType() const { return currentModelType; }
+        bool IsUsingModel() const { return useModel; }
+        void SetUseModel(bool use) { useModel = use; }
+        bool HasBones() const { return characterModel && characterModel->HasBones(); }
 
         // Actions
         void Move(const glm::vec3& targetPosition, float speed, float dt);

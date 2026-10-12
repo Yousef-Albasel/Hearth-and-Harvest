@@ -2,12 +2,14 @@
 #include <glm/glm.hpp>
 #include <cmath>
 
-// Forward declaration instead of including Character.h
+// Game-specific procedural animations used when an NPC clip is unavailable.
 struct BodyPart;
+class Skeleton;
 
 class Animation {
 public:
     virtual ~Animation() = default;
+    void Apply(Skeleton& skeleton, float time, float blend);
     virtual void Apply(BodyPart& pelvis, BodyPart& chest, BodyPart& neck, BodyPart& head,
                       BodyPart& leftUpperArm, BodyPart& leftForearm, BodyPart& leftHand,
                       BodyPart& rightUpperArm, BodyPart& rightForearm, BodyPart& rightHand,

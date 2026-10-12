@@ -48,7 +48,7 @@ void GrassManager::GenerateInstances(Terrain* terrain) {
         GrassInstance inst;
         inst.position = glm::vec3(worldX, height, worldZ);
         inst.rotation = dist(rng) * 3.14159f * 2.0f;
-        inst.scale = 0.4f + dist(rng) * 0.6f;
+        inst.scale = 0.45f + dist(rng) * 0.40f;
         inst.tilt = 0.0f;
         inst.bendDir = glm::vec2(0.0f);
         inst.groundColor = terrain->GetTerrainColor(worldX, worldZ);
@@ -61,7 +61,7 @@ void GrassManager::BuildBuffers() {
     // Grass blade geometry — cross-shaped with V-ridge
     float w = 0.08f;
     float h = 1.0f;
-    float ridge = 0.12f;
+    float ridge = 0.04f;
 
     float bladeVertices[] = {
         // FIRST STRIP - left half
@@ -131,7 +131,8 @@ void GrassManager::BuildBuffers() {
     layout.Push<float>(2); // uv
     va->AddBuffer(*vb, layout);
 
-    ib = new ElementBuffer(bladeIndices, sizeof(bladeIndices) / sizeof(unsigned int));
+    // ElementBuffer takes a byte size, not an index count.
+    ib = new ElementBuffer(bladeIndices, sizeof(bladeIndices));
 
     // Instance data
     if (!instances.empty()) {

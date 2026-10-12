@@ -51,7 +51,7 @@ struct Tile
         {
         case TileType::Grass:
             color = glm::vec3(0.30f, 0.65f, 0.20f);
-            grassDensity = 0.8f;
+            grassDensity = 0.2f;
             break;
 
         case TileType::Plot:

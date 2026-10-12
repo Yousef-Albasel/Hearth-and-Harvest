@@ -1,5 +1,14 @@
 #include "CharacterAnimation.h"
 #include "BodyPart.h"
+#include "Skeleton.h"
+
+void Animation::Apply(Skeleton& skeleton, float time, float blend) {
+    Apply(skeleton.pelvis, skeleton.chest, skeleton.neck, skeleton.head,
+        skeleton.leftUpperArm, skeleton.leftForearm, skeleton.leftHand,
+        skeleton.rightUpperArm, skeleton.rightForearm, skeleton.rightHand,
+        skeleton.leftThigh, skeleton.leftShin, skeleton.leftFoot,
+        skeleton.rightThigh, skeleton.rightShin, skeleton.rightFoot, time, blend);
+}
 
 #ifndef GLM_FORCE_RADIANS
 #define GLM_FORCE_RADIANS

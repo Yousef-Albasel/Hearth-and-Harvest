@@ -1,16 +1,20 @@
 #pragma once
+#include <string>
 
+enum class TextureSampling { Filtered, ColorPalette };
 
 class Texture {
 
 private:
     unsigned int m_RendererID;
-    const char* filepath;
+    std::string filepath;
     unsigned char* data;
     int m_Width, m_Height, m_BPP;
 
 public:
-	Texture(const char* path);
+	Texture(const char* path, TextureSampling sampling = TextureSampling::Filtered);
+    // Encoded PNG/JPEG bytes, e.g. a texture embedded in a GLB asset.
+    Texture(const unsigned char* encoded, int byteCount);
 	~Texture();
 
 	// Non-copyable, movable
@@ -20,6 +24,7 @@ public:
 	Texture& operator=(Texture&& other) noexcept;
     void Bind(unsigned int slot = 0) const;
     void Unbind() const;
+    bool IsLoaded() const { return m_RendererID != 0; }
 
 };
 

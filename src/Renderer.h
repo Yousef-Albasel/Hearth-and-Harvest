@@ -5,17 +5,13 @@
 #include <memory>
 #include <string>
 #include "Camera.h"
-#include "Character.h"
+#include "player/FirstPersonController.h"
 #include "Farm.h"
 #include "Sky.h"
 #include "Vendor/Shader.h"
+#include "character/CharacterModel.h"
 class NPC;
 class FoliageManager;
-
-enum class CameraMode {
-    ThirdPerson,
-    FirstPerson
-};
 
 class Renderer {
 public:
@@ -34,19 +30,16 @@ public:
     Camera& GetCamera() { return camera; }
 
 private:
-    std::unique_ptr<Character> character;
+    FirstPersonController player;
     Farm *farm = nullptr;
     Sky sky;
     
-    std::unique_ptr<Shader> characterShader;
+    std::unique_ptr<Shader> modelShader;
     std::unique_ptr<Shader> terrainShader;
     std::unique_ptr<Shader> skyShader;
     
     // Camera
     Camera camera;
-    CameraMode cameraMode = CameraMode::ThirdPerson;
-    float cameraDistance = 8.0f;
-    float cameraHeight = 1.7f;
     // Input state
     bool showDebugWindow = false;
     bool enableMouseLook = false;
@@ -75,4 +68,5 @@ private:
     glm::vec3 npcTargetPosition = glm::vec3(0.0f);
     float npcSpeed = 3.0f;
     bool npcActionFired = false; // prevents Interact from firing every frame
+    int npcSelectedModel = 0; // index into ModelType enum for UI
 };

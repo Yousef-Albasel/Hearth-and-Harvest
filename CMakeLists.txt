@@ -10,28 +10,19 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_definitions(-DGLEW_STATIC)
 
-# Automatically find all source and header files
-file(GLOB_RECURSE SOURCES 
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/character/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Farm.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/NPC/NPC.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
-    
-    )
+# Reusable rendering/animation runtime. It has no dependency on game classes.
+set(MODEL_RUNTIME_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Vendor/Model/Model.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Vendor/Model/AnimationRig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Vendor/Shader.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Vendor/Texture.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Vendor/Window.cpp")
+add_library(ModelRuntime STATIC ${MODEL_RUNTIME_SOURCES})
+target_include_directories(ModelRuntime PUBLIC src dep dep/Assimp/include dep/glew/include dep/glfw/include)
 
-file(GLOB_RECURSE HEADERS 
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/character/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/environment/Farm.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/NPC/NPC.h"
-
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
-)
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
+file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp")
+list(REMOVE_ITEM SOURCES ${MODEL_RUNTIME_SOURCES})
 
 # Create executable
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
@@ -47,20 +38,22 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/dep/glfw/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dep/glew/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dep/
+    ${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/include
 )
 
 # Specify full paths to libraries
 set(GLFW3_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/glfw/lib/glfw3.lib")
 set(GLEW_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/glew/lib/Release/Win32/glew32s.lib")
+set(ASSIMP_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/lib/Release/assimp-vc143-mt.lib")
 
-# Link libraries (removed enet, assimp, Ws2_32, Winmm)
-target_link_libraries(${PROJECT_NAME}
-    ${GLFW3_LIB}
-    ${GLEW_LIB}
-    opengl32
-    User32
-    Gdi32
-    Shell32
+target_link_libraries(ModelRuntime PUBLIC ${GLFW3_LIB} ${GLEW_LIB} ${ASSIMP_LIB} opengl32 User32 Gdi32 Shell32)
+target_link_libraries(${PROJECT_NAME} PRIVATE ModelRuntime)
+
+# Copy Assimp DLL to output directory
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
+        $<TARGET_FILE_DIR:${PROJECT_NAME}>
 )
 
 # Set output directories
@@ -70,5 +63,46 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 
 if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)  # Only for 32-bit MSVC builds
     # Disable SAFESEH
-    target_link_options(${PROJECT_NAME} PRIVATE "/SAFESEH:NO")
+    target_link_options(ModelRuntime INTERFACE "/SAFESEH:NO")
+endif()
+
+include(CTest)
+option(HEARTH_ENABLE_GL_TESTS "Run texture upload tests using a hidden OpenGL window" OFF)
+if(BUILD_TESTING)
+    add_executable(FirstPersonControllerTests tests/FirstPersonControllerTests.cpp src/player/FirstPersonController.cpp)
+    target_include_directories(FirstPersonControllerTests PRIVATE src dep)
+    add_test(NAME FirstPersonMovement COMMAND FirstPersonControllerTests)
+    add_executable(GenericAnimationTests tests/GenericAnimationTests.cpp)
+    target_link_libraries(GenericAnimationTests PRIVATE ModelRuntime)
+    add_custom_command(TARGET GenericAnimationTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
+            $<TARGET_FILE_DIR:GenericAnimationTests>)
+    add_test(NAME GenericAnimationRig COMMAND GenericAnimationTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/assets/generic-rig.gltf")
+    add_executable(FbxAnimationTests tests/FbxAnimationTests.cpp src/character/CharacterAssets.cpp)
+    target_include_directories(FbxAnimationTests PRIVATE src dep dep/Assimp/include)
+    target_link_libraries(FbxAnimationTests PRIVATE ModelRuntime)
+    add_custom_command(TARGET FbxAnimationTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
+            $<TARGET_FILE_DIR:FbxAnimationTests>)
+    add_test(NAME FbxWalkingAllModels COMMAND FbxAnimationTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fbx/people_unity")
+    if(HEARTH_ENABLE_GL_TESTS)
+        add_executable(ModelTextureTests tests/ModelTextureTests.cpp
+            src/character/CharacterAssets.cpp src/character/CharacterModel.cpp)
+        target_include_directories(ModelTextureTests PRIVATE src dep dep/Assimp/include dep/glew/include dep/glfw/include)
+        target_link_libraries(ModelTextureTests PRIVATE ModelRuntime)
+        if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+            target_link_options(ModelTextureTests PRIVATE "/SAFESEH:NO")
+        endif()
+        add_custom_command(TARGET ModelTextureTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
+                $<TARGET_FILE_DIR:ModelTextureTests>)
+        add_test(NAME ModelTexturePalette COMMAND ModelTextureTests)
+        set_tests_properties(ModelTexturePalette PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src" SKIP_RETURN_CODE 77)
+    endif()
 endif()

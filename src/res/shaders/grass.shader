@@ -22,6 +22,15 @@ float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
+// Interpolated noise gives neighboring blades a shared color patch.
+float patchNoise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(cell), hash(cell + vec2(1.0, 0.0)), f.x),
+               mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0)), f.x), f.y);
+}
+
 void main() {
     float bladeHeight = 1.0 * aInstanceScale;
     vec3 scaledPos = aPos * vec3(1.0, bladeHeight, 1.0);
@@ -42,22 +51,20 @@ void main() {
     rotatedPos.y = scaledPos.y;
     rotatedPos.z = scaledPos.x * sinR + scaledPos.z * cosR;
     
-    // Color variation
-    float noiseVal = hash(aInstancePos.xz * 0.1);
-    vec3 baseColor = aGroundColor;
-    baseColor *= mix(0.8, 1.2, noiseVal);
-    if(noiseVal > 0.7) baseColor = mix(baseColor, vec3(0.5, 0.45, 0.3), 0.3);
-    vec3 variedColor = baseColor;
+    // Broad green/dry patches, with a gradual transition instead of speckling.
+    float patch = patchNoise(bladeID * 0.09);
+    vec3 variedColor = mix(vec3(0.25, 0.43, 0.09), vec3(0.48, 0.61, 0.16), patch);
+    variedColor = mix(variedColor, aGroundColor, 0.15);
 
-    float windStrength = 0.15;
-    float windSpeed = 1.2;
-    float windFreq = 0.4;
-
-    float windVariation = hash(bladeID + vec2(2.0, 3.0)) * 0.5 + 0.5;
-    vec2 windOffset = vec2(
-        sin(time * windSpeed + aInstancePos.x * windFreq) * windStrength * windVariation,
-        cos(time * windSpeed * 0.8 + aInstancePos.z * windFreq) * windStrength * windVariation
-    );
+    // Traveling gusts share one direction; short blades bend less than tall ones.
+    vec2 windDirection = vec2(0.8, 0.6);
+    float alongWind = dot(bladeID, windDirection);
+    float gust = 0.8 + 0.2 * sin(time * 0.6 - alongWind * 0.12);
+    float wave = sin(time * 1.8 - alongWind * 0.45);
+    float windVariation = mix(0.9, 1.0, hash(bladeID + vec2(2.0, 3.0)));
+    vec2 windOffset = windDirection * (0.32 * bladeHeight * gust * wave * windVariation);
+    windOffset += vec2(-windDirection.y, windDirection.x) *
+        (0.045 * bladeHeight * sin(time * 2.4 + alongWind * 0.7));
 
     float swayFactor = pow(heightFactor, 1.5);
 
@@ -93,9 +100,9 @@ uniform vec3 ambientColor;
 
 void main() {
     // Base gradient color
-    vec3 bottomColor = GroundColor * 0.8;
+    vec3 bottomColor = GroundColor * 0.48;
     vec3 midColor = GroundColor;
-    vec3 topColor = GroundColor * 1.1;
+    vec3 topColor = mix(GroundColor * 1.05, vec3(0.68, 0.72, 0.30), 0.3);
 
     vec3 albedo;
     if (Height < 0.5)
@@ -121,7 +128,7 @@ void main() {
     
     // Distance fade for alpha
     float fadeEnd = 150.0;
-    float alpha = smoothstep(fadeEnd, fadeEnd - 20.0, dist);
+    float alpha = 1.0 - smoothstep(fadeEnd - 20.0, fadeEnd, dist);
     if (alpha < 0.01) discard;
 
     FragColor = vec4(finalColor, alpha);
