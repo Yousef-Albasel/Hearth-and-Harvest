@@ -9,7 +9,7 @@ flowchart TD
     subgraph Game[Game code]
         Input[Keyboard and mouse]
         FP[FirstPersonController<br/>Movement, jumping, terrain contact]
-        Free[Free-roam controls<br/>F1 switch, F3 mouse look]
+        Free[EditorLayer free-roam controls<br/>F1 switch, RMB / F3 mouse look]
         NPC[NPC<br/>Actions, state, preview clock]
         Assets[CharacterAssets<br/>Model paths, clip discovery, rig rules, palette]
         Adapter[CharacterModel<br/>Game-facing adapter]
@@ -49,7 +49,10 @@ flowchart TD
 | `src/character/CharacterAnimation.*` | Game-specific procedural NPC fallback poses |
 | `src/NPC/NPC.*` | Movement, farming actions, state transitions, animation/preview time, world transform |
 | `src/player/FirstPersonController.*` | Invisible first-person movement and terrain contact; no mesh or skeleton |
-| `src/Renderer.*` | Input, debug UI, camera selection, scene rendering, farm interaction |
+| `src/scene/Scene.*` | Owns world objects, updates behavior and physics, dispatches gameplay commands |
+| `src/editor/` | Dockable panels, object selection, inspectors, animation preview and editor camera |
+| `src/player/PlayerInput.*` | First-person keyboard/mouse input and interaction commands |
+| `src/Renderer.*` | Scene rendering into the editor viewport or game window |
 
 `ModelRuntime` is a separate CMake library built entirely from Vendor sources.
 It does not include `NPC`, `Skeleton`, `BodyPart`, `CharacterState`, or game asset
@@ -84,13 +87,17 @@ skeletons. Morph animation and animated scaling are still outside this runtime.
 
 ## Camera controls
 
-- First person is the default. WASD moves, Shift runs, Space jumps, mouse looks,
-  and E interacts with the farm beneath the controller.
-- F1 enters the debug/free-roam camera. WASD flies; Space/Shift move up/down.
-  F3 toggles mouse look so the UI remains usable.
-- F1 again returns to the parked first-person controller. It stays paused while
-  free roam is active; NPCs and the world continue updating.
+- The editor opens paused. Hold RMB over Scene View or toggle F3 for free roam:
+  WASD flies, Space/Shift move up/down. Escape releases mouse capture.
+- F1 or Play enters first person. WASD moves, Shift runs, Space jumps, mouse
+  looks, and E interacts with the farm beneath the controller.
+- F1 returns to the editor and its separate camera. The controller stays parked
+  while editing. Resume/Step controls world simulation; animation previews can
+  run independently while the world is paused.
 - There is no third-person mode, F5 camera toggle, player mesh, or player animation.
+
+See [the editor extension guide](editor-guide.md) for the frame diagram, panel
+registration and property controls.
 
 ## Validation
 

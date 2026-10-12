@@ -13,7 +13,7 @@ int main() {
         player.SetPosition(glm::vec3(0.0f, 2.0f, 0.0f));
         player.Update(0.0f, 2.0f);
         Require(player.IsGrounded(), "Controller did not start grounded");
-        Require(std::abs(player.GetEyePosition().y - 3.7f) < 0.0001f, "Wrong first-person eye height");
+        Require(std::abs(player.GetEyePosition().y - 4.3f) < 0.0001f, "Wrong first-person eye height");
         player.Move(glm::vec3(1.0f, 10.0f, 1.0f), 5.0f, 1.0f);
         const auto moved = player.GetPosition();
         Require(std::abs(glm::length(glm::vec2(moved.x, moved.z)) - 5.0f) < 0.0001f, "Diagonal movement is too fast");

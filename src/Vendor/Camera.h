@@ -47,6 +47,15 @@ public:
         cameraPos = cp;
     };
 
+    void LookAt(glm::vec3 target) {
+        glm::vec3 direction = target - cameraPos;
+        if (glm::length(direction) < 0.0001f) return;
+        direction = glm::normalize(direction);
+        yaw = glm::degrees(atan2(direction.z, direction.x));
+        pitch = glm::clamp(glm::degrees(asin(direction.y)), -80.0f, 80.0f);
+        updateCameraVectors();
+    }
+
     void setCameraFront(glm::vec3 cf) {
         cameraFront = cf;
     };

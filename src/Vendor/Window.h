@@ -17,7 +17,7 @@ bool GLLogCall(const char* function, const char* file, int line);
 class Window {
     int SCREEN_WIDTH, SCREEN_HEIGHT;
 public:
-    Window(int width, int height, const std::string& title);
+    Window(int width, int height, const std::string& title, bool visible = true);
     ~Window();
     void initGlew();
     bool shouldClose() const;

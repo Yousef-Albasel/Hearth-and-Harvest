@@ -57,6 +57,10 @@ public:
     void ClearAnimations() { m_clips.clear(); }
     bool HasAnimation(const std::string& name) const;
     std::vector<std::string> GetAnimationNames() const;
+    double GetAnimationDuration(const std::string& name) const {
+        const auto clip = m_clips.find(name);
+        return clip == m_clips.end() ? 0.0 : clip->second.Duration();
+    }
     std::vector<glm::mat4> EvaluatePose(const AnimationPlayback& playback,
         const NodeRotations& rotations = {}) const;
     std::vector<glm::mat4> GetBindPoseTransforms() const;

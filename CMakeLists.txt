@@ -24,11 +24,15 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp")
 list(REMOVE_ITEM SOURCES ${MODEL_RUNTIME_SOURCES})
 
-# Create executable
-add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
+# Share the actual scene/editor implementation with the hidden-window integration checks.
+list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/Application.cpp")
+set_source_files_properties(src/Vendor/ImGuizmo/ImGuizmo.cpp PROPERTIES
+    COMPILE_DEFINITIONS IMGUI_DEFINE_MATH_OPERATORS)
+add_library(GameRuntime STATIC ${SOURCES} ${HEADERS})
+add_executable(${PROJECT_NAME} src/Application.cpp)
 
 # Include directories
-target_include_directories(${PROJECT_NAME} PRIVATE
+target_include_directories(GameRuntime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/engine
     ${CMAKE_CURRENT_SOURCE_DIR}/src/environment
@@ -47,7 +51,8 @@ set(GLEW_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/glew/lib/Release/Win32/glew32s.lib
 set(ASSIMP_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/lib/Release/assimp-vc143-mt.lib")
 
 target_link_libraries(ModelRuntime PUBLIC ${GLFW3_LIB} ${GLEW_LIB} ${ASSIMP_LIB} opengl32 User32 Gdi32 Shell32)
-target_link_libraries(${PROJECT_NAME} PRIVATE ModelRuntime)
+target_link_libraries(GameRuntime PUBLIC ModelRuntime)
+target_link_libraries(${PROJECT_NAME} PRIVATE GameRuntime)
 
 # Copy Assimp DLL to output directory
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
@@ -69,6 +74,9 @@ endif()
 include(CTest)
 option(HEARTH_ENABLE_GL_TESTS "Run texture upload tests using a hidden OpenGL window" OFF)
 if(BUILD_TESTING)
+    add_executable(EditorMathTests tests/EditorMathTests.cpp)
+    target_include_directories(EditorMathTests PRIVATE src dep)
+    add_test(NAME EditorViewportPicking COMMAND EditorMathTests)
     add_executable(FirstPersonControllerTests tests/FirstPersonControllerTests.cpp src/player/FirstPersonController.cpp)
     target_include_directories(FirstPersonControllerTests PRIVATE src dep)
     add_test(NAME FirstPersonMovement COMMAND FirstPersonControllerTests)
@@ -90,6 +98,15 @@ if(BUILD_TESTING)
     add_test(NAME FbxWalkingAllModels COMMAND FbxAnimationTests
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/fbx/people_unity")
     if(HEARTH_ENABLE_GL_TESTS)
+        add_executable(EditorSmokeTests tests/EditorSmokeTests.cpp)
+        target_link_libraries(EditorSmokeTests PRIVATE GameRuntime)
+        add_custom_command(TARGET EditorSmokeTests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
+                $<TARGET_FILE_DIR:EditorSmokeTests>)
+        add_test(NAME EditorWorkspace COMMAND EditorSmokeTests "${CMAKE_BINARY_DIR}/editor-workspace.bmp")
+        set_tests_properties(EditorWorkspace PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src" SKIP_RETURN_CODE 77)
         add_executable(ModelTextureTests tests/ModelTextureTests.cpp
             src/character/CharacterAssets.cpp src/character/CharacterModel.cpp)
         target_include_directories(ModelTextureTests PRIVATE src dep dep/Assimp/include dep/glew/include dep/glfw/include)

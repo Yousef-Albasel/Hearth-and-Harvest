@@ -1,8 +1,13 @@
 # Hearth-and-Harvest
 Just a Cozy Farming game.
 
-First-person gameplay has no rendered player character. **F1** switches to the
-debug/free-roam camera and back; **F3** toggles mouse look in free roam.
+The game opens in a dockable editor workspace. **F1** switches to first-person
+play and back. Hold **right mouse** in Scene View to fly, or toggle capture with
+**F3**. First-person gameplay has no rendered player character.
+
+See the [editor extension guide](docs/editor-guide.md) for controls, the frame-flow
+diagram, panel registration, inspectors, selection, gizmos, and examples of adding
+your own UI. **View > Reset workspace** restores the default layout.
 
 See [the model, animation, and camera diagram](docs/model-animation.md) for the
 Vendor runtime and game-specific adapter responsibilities.
@@ -22,6 +27,7 @@ ctest --test-dir build -C Debug --output-on-failure
 Run the game with `build` as its working directory so its existing relative
 asset and shader paths resolve correctly.
 
-For GPU texture checks, configure with `-DHEARTH_ENABLE_GL_TESTS=ON`, rebuild,
-and run CTest. This checks all 14 models' uploaded UVs and palette pixels using
-a hidden OpenGL window; it skips when no OpenGL context is available.
+For GPU and editor checks, configure with `-DHEARTH_ENABLE_GL_TESTS=ON`, rebuild,
+and run CTest. This checks all 14 models' uploaded UVs and palette pixels, plus
+the actual editor's docking, picking, gizmos, preview and mode transitions using
+hidden OpenGL windows; GPU tests skip when no OpenGL context is available.

@@ -1,53 +1,54 @@
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
-#include "Vendor/window.h"
+#include "Vendor/Window.h"
 #include "Renderer.h"
-#include <vector>
-#include <iostream>
-#include "imgui/imgui.h"
-#include "imgui/imgui_impl_glfw.h"
-#include "imgui/imgui_impl_opengl3.h"
+#include "scene/Scene.h"
+#include "editor/EditorLayer.h"
+#include "player/PlayerInput.h"
+#include "ui/GameHUD.h"
+#include "Vendor/imgui/imgui_impl_glfw.h"
+#include "Vendor/imgui/imgui_impl_opengl3.h"
+#include <algorithm>
 
-int main(void) {
-    std::cout << "=== Hearth and Harvest ===" << std::endl;
-
-        Window window(1280, 720, "Hearth and Harvest");
-
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        ImGuiIO& io = ImGui::GetIO(); (void)io;
-        ImGui::StyleColorsDark();
-        
-        ImGui_ImplGlfw_InitForOpenGL(window.GetWindow(), true);
-        ImGui_ImplOpenGL3_Init("#version 130");
-
-        float deltaTime = 0.0f;
-        float lastFrame = 0.0f;
-        Renderer renderer;
-        renderer.Init();
-
+int main() {
+    Window window(1440, 900, "Hearth and Harvest");
+    if (!window.GetWindow()) return 1;
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    ImGui::GetIO().IniFilename = "hearth-editor.ini";
+    EditorLayer::ApplyTheme();
+    ImGui_ImplGlfw_InitForOpenGL(window.GetWindow(), true);
+    ImGui_ImplOpenGL3_Init("#version 330");
+    {
+        Scene scene; scene.Init();
+        Renderer renderer; renderer.Init();
+        EditorLayer editor;
+        Camera gameCamera({0, 2.3f, 6}, {0, 0, -1}, {0, 1, 0});
+        PlayerInput playerInput;
+        float previous = static_cast<float>(glfwGetTime());
         while (!window.shouldClose()) {
-            window.calculateDeltaTime(deltaTime, lastFrame);
-
-            ImGui_ImplOpenGL3_NewFrame();
-            ImGui_ImplGlfw_NewFrame();
-            ImGui::NewFrame();
-
-            renderer.processKeyboardInput(window.GetWindow(), deltaTime);
-            renderer.ProcessMouseInput(window.GetWindow(), deltaTime);
-            renderer.Render();
-
-            renderer.RenderDebugUI(deltaTime);
+            glfwPollEvents();
+            const float now = static_cast<float>(glfwGetTime());
+            const float dt = std::clamp(now - previous, 0.0f, .1f); previous = now;
+            int width, height; glfwGetFramebufferSize(window.GetWindow(), &width, &height);
+            if (width == 0 || height == 0) { glfwWaitEventsTimeout(.05); continue; }
+            ImGui_ImplOpenGL3_NewFrame(); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame();
+            editor.Draw(scene, renderer);
+            editor.ProcessInput(window.GetWindow(), dt);
+            auto& state = editor.State();
+            playerInput.Update(window.GetWindow(), scene, gameCamera, dt,
+                !state.enabled && glfwGetWindowAttrib(window.GetWindow(), GLFW_FOCUSED));
+            if (!state.enabled || state.running || state.step) scene.Update(state.step ? 1.f / 60 : dt, !state.enabled);
+            else scene.UpdatePreview(dt);
+            state.step = false;
+            if (!state.enabled) gameCamera.setCameraPos(scene.player.GetEyePosition());
+            renderer.Render(scene, state.enabled ? state.camera : gameCamera, width, height, state.enabled);
+            if (state.enabled) { glViewport(0, 0, width, height); glClearColor(.04f,.05f,.06f,1); glClear(GL_COLOR_BUFFER_BIT); }
+            else DrawGameHUD(scene);
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-
             glfwSwapBuffers(window.GetWindow());
-            glfwPollEvents();
         }
-
-        ImGui_ImplOpenGL3_Shutdown();
-        ImGui_ImplGlfw_Shutdown();
-        ImGui::DestroyContext();
-
+    } // Release scene and viewport resources before destroying the GL context.
+    ImGui_ImplOpenGL3_Shutdown(); ImGui_ImplGlfw_Shutdown(); ImGui::DestroyContext();
     return 0;
 }

@@ -13,6 +13,7 @@ public:
     void ReloadAnimations();
     bool HasAnimation(const std::string& name) const { return m_model.HasAnimation(name); }
     std::vector<std::string> GetAnimationNames() const { return m_model.GetAnimationNames(); }
+    double GetAnimationDuration(const std::string& name) const { return m_model.GetAnimationDuration(name); }
     bool HasBones() const { return m_model.HasBones(); }
     int GetBoneCount() const { return m_model.GetBoneCount(); }
     float GetModelHeight() const { return m_model.GetModelHeight(); }
