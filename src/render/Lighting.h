@@ -17,8 +17,7 @@ struct Lighting {
     static constexpr int MaxPointLights = 16;
     int pointLightCount = 0;
     glm::vec4 pointLightPos[MaxPointLights];   // xyz position, w radius
-    glm::vec4 pointLightColor[MaxPointLights]; // rgb color x intensity x night, w flicker phase
-    float time = 0;                 // seconds, for flame flicker
+    glm::vec4 pointLightColor[MaxPointLights]; // rgb color x intensity x night
     float glow = 0;                 // 0 by day .. 1 at night: lantern meshes shine (model shader)
 };
 
@@ -42,7 +41,6 @@ inline void ApplyLighting(Shader& shader) {
     shader.Bind();
     const unsigned id = shader.GetID();
     glUniform1i(glGetUniformLocation(id, "pointLightCount"), l.pointLightCount);
-    glUniform1f(glGetUniformLocation(id, "lightTime"), l.time);
     if (l.pointLightCount > 0) {
         glUniform4fv(glGetUniformLocation(id, "pointLightPos"), l.pointLightCount, &l.pointLightPos[0].x);
         glUniform4fv(glGetUniformLocation(id, "pointLightColor"), l.pointLightCount, &l.pointLightColor[0].x);

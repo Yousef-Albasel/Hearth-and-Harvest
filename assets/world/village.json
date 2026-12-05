@@ -48,7 +48,7 @@
   },
   "tavern": {
     "model": "fantasy_inn", "path": "east", "along": 15, "lateral": -9.5, "label": "Tavern",
-    "table": "barrel_table", "seat": "stool", "seatRadius": 0.55,
+    "table": "barrel_table", "seat": "stool", "seatRadius": 0.62,
     "yard": [[10, -1.5], [21, -7]],
     "tables": [[12, -4.4], [15.5, -4.4], [19, -4.4]],
     "decor": [
@@ -127,7 +127,7 @@
     "stool": { "path": "buildings/kenney/stall-stool.glb", "height": 0.5 },
     "bench": { "path": "buildings/kenney/stall-bench.glb", "height": 0.5, "blocks": "circle" },
     "lantern": { "path": "buildings/kenney/lantern.glb", "height": 2.2, "blocks": "circle",
-      "light": { "color": [1.0, 0.68, 0.36], "radius": 16, "intensity": 0.9, "offset": [0, 1.9, 0], "glow": 0.75 } },
+      "light": { "color": [1.0, 0.68, 0.36], "radius": 16, "intensity": 0.7, "offset": [0, 1.9, 0], "glow": 0.6 } },
     "cart": { "path": "buildings/kenney/cart.glb", "height": 1.4, "blocks": "footprint" },
     "tree_a": { "path": "nature/quaternius/tree_a.glb", "height": 10, "blocks": "trunk", "sway": 1.0 },
     "tree_b": { "path": "nature/quaternius/tree_b.glb", "height": 9, "blocks": "trunk", "sway": 1.0 },

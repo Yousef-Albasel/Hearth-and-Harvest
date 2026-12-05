@@ -113,8 +113,8 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
     if (characterModel) {
         glm::vec3 renderPos = worldPosition;
         renderPos.y -= GetGroundOffset();
-        // Seated: lower the body so the pelvis (HipHeight up when standing) rests on the seat.
-        renderPos.y -= sitAmount * std::max(0.0f, HipHeight * worldScale - SeatHeight);
+        // Seated: the legs swing forward and lift the feet; lower the body so they stay on the ground.
+        renderPos.y -= sitAmount * characterModel->GetSeatFit().feetRise * modelScale * worldScale;
         glm::mat4 transform = glm::translate(glm::mat4(1.0f), renderPos);
         transform = glm::rotate(transform, worldRotation, glm::vec3(0.0f, 1.0f, 0.0f));
         transform = glm::scale(transform, glm::vec3(modelScale * worldScale));

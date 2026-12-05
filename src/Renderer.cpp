@@ -25,14 +25,12 @@ void Renderer::CollectLanterns(const Scene& scene) {
         const auto& l = entry->light;
         const float c = std::cos(prop.yaw), s = std::sin(prop.yaw);
         const glm::vec3 offset{l.offset.x * c + l.offset.z * s, l.offset.y, -l.offset.x * s + l.offset.z * c};
-        const float phase = std::fmod(prop.position.x * 12.9898f + prop.position.z * 78.233f, 6.2832f);
-        lanterns.push_back({prop.position + offset, l.color * l.intensity, l.radius, phase});
+        lanterns.push_back({prop.position + offset, l.color * l.intensity, l.radius});
     }
 }
 // At night, the lanterns nearest the camera (up to the shader's limit) light the scene.
 void Renderer::PickLanterns(const Scene& scene, glm::vec3 cameraPos) {
     auto& lighting = render::CurrentLighting();
-    lighting.time = scene.time;
     const float night = scene.graphics.lanterns ? scene.NightLights() : 0.0f;
     lighting.glow = night * scene.graphics.lanternIntensity;
     lighting.pointLightCount = 0;
@@ -49,7 +47,7 @@ void Renderer::PickLanterns(const Scene& scene, glm::vec3 cameraPos) {
     for (size_t i = 0; i < count; ++i) {
         const auto& l = *near[i].second;
         lighting.pointLightPos[i] = glm::vec4(l.position, l.radius);
-        lighting.pointLightColor[i] = glm::vec4(l.color * lighting.glow, l.phase);
+        lighting.pointLightColor[i] = glm::vec4(l.color * lighting.glow, 0);
     }
     lighting.pointLightCount = int(count);
 }

@@ -1,5 +1,6 @@
 #include "CharacterModel.h"
 #include "Skeleton.h"
+#include <algorithm>
 
 bool CharacterModel::LoadModel(ModelType type) {
     const auto path = GetModelPath(type);
@@ -40,7 +41,7 @@ vendor::NodeRotations CharacterModel::ProceduralRotations(const Skeleton& skelet
     return rotations;
 }
 
-// Seated: thighs forward, knees bent back, a slight lean toward the table, hands toward the lap.
+// Seated: thighs forward, shins down, a slight lean toward the table, hands in the lap.
 // Angles are in each bone's local frame of the people_unity rig; amount blends from standing.
 vendor::NodeRotations CharacterModel::SitPose(float amount) {
     vendor::NodeRotations pose;
@@ -49,14 +50,41 @@ vendor::NodeRotations CharacterModel::SitPose(float amount) {
         pose.emplace(bone, glm::angleAxis(glm::radians(degrees) * amount, axis));
     };
     const glm::vec3 x{1, 0, 0};
-    bend("Thigh_L", x, -90);   // thighs forward, level with the seat
+    // Signs checked on the rig: negative x swings a thigh or upper arm forward.
+    bend("Thigh_L", x, -90);     // thighs forward, level with the seat
     bend("Thigh_R", x, -90);
-    bend("Calf_L", x, 90);     // shins straight down
+    bend("Calf_L", x, 90);       // shins straight down, feet on the ground
     bend("Calf_R", x, 90);
-    bend("Spine_02", x, 8);    // a slight lean
-    bend("Upperarm_L", x, 30); // hands toward the lap
-    bend("Upperarm_R", x, 30);
+    bend("Spine_02", x, 8);      // a slight lean
+    bend("Upperarm_L", x, -20);  // hands resting in the lap
+    bend("Upperarm_R", x, -20);
+    bend("Lowerarm_L", x, -40);
+    bend("Lowerarm_R", x, -40);
     return pose;
+}
+
+// Bone position in model space, from a skinning matrix (global * offset).
+static glm::vec3 BonePosition(const vendor::Model& model, const std::vector<glm::mat4>& pose, const std::string& name) {
+    const auto& bones = model.GetBones();
+    for (size_t i = 0; i < bones.size() && i < pose.size(); ++i)
+        if (bones[i].name == name) return glm::vec3(pose[i] * glm::inverse(bones[i].offsetMatrix)[3]);
+    return glm::vec3(0);
+}
+
+CharacterModel::SeatFit CharacterModel::GetSeatFit() const {
+    if (seatFit) return *seatFit;
+    vendor::AnimationPlayback idle;
+    idle.clip = HasAnimation("Idle") ? "Idle" : "";
+    const auto standing = m_model.EvaluatePose(idle);
+    const auto seated = m_model.EvaluatePose(idle, {}, SitPose(1));
+    const auto feet = [&](const std::vector<glm::mat4>& pose) {
+        return std::min(BonePosition(m_model, pose, "Foot_L").y, BonePosition(m_model, pose, "Foot_R").y);
+    };
+    SeatFit fit;
+    fit.feetRise = std::max(0.0f, feet(seated) - feet(standing));
+    fit.hipAboveFeet = BonePosition(m_model, seated, "Pelvis").y - feet(seated);
+    seatFit = fit;
+    return fit;
 }
 
 void CharacterModel::Render(Shader& shader, const glm::mat4& transform,

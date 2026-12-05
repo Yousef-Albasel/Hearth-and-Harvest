@@ -140,8 +140,6 @@ class NPC{
         std::string CurrentJobText() const;
         bool IsHidden() const { return hidden; }
         bool IsSeated() const { return sitAmount > 0; }
-        static constexpr float SeatHeight = .48f; // stool top, world units
-        static constexpr float HipHeight = .92f;  // pelvis above the feet when standing (people_unity models)
         int GetStoredCrops() const { return storedCrops; }
         void SetStoredCrops(int crops) { storedCrops = std::max(0, crops); }
         // True while the NPC is at, or on its way to, a job of this type (tavern seat reservations).

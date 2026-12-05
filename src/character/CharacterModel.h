@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include "CharacterAssets.h"
 #include "Vendor/Model/Model.h"
@@ -18,6 +19,10 @@ public:
     int GetBoneCount() const { return m_model.GetBoneCount(); }
     float GetModelHeight() const { return m_model.GetModelHeight(); }
     glm::vec3 GetModelMin() const { return m_model.GetModelMin(); }
+    // Seated pose measured once, in model units: how far the feet rise as the legs swing forward
+    // (lower the body by this to keep the feet on the ground) and the pelvis height above the feet.
+    struct SeatFit { float feetRise = 0, hipAboveFeet = 0; };
+    SeatFit GetSeatFit() const;
     // sit: 0 standing .. 1 seated; bends hips and knees over the animated pose.
     void Render(Shader& shader, const glm::mat4& transform, const Skeleton& skeleton,
         const vendor::AnimationPlayback& playback, float sit = 0) const;
@@ -31,6 +36,7 @@ private:
         float sit = 0;
         std::vector<glm::mat4> pose;
     };
+    mutable std::optional<SeatFit> seatFit;
     mutable PoseCache poseCache; // last evaluated pose, reused while playback is unchanged
     std::string m_path;
     static vendor::NodeRotations ProceduralRotations(const Skeleton& skeleton);

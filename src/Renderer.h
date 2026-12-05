@@ -26,7 +26,7 @@ private:
     std::vector<PropModels::Batch> cropBatches; // crop plants (CropVisuals.h), rebuilt when the farm's crops change
     unsigned cropRevision = 0;
     // Every lantern in the world (rebuilt with the prop batches); the nearest are lit each night frame.
-    struct Lantern { glm::vec3 position, color; float radius, phase; };
+    struct Lantern { glm::vec3 position, color; float radius; };
     std::vector<Lantern> lanterns;
     void CollectLanterns(const Scene& scene);
     void PickLanterns(const Scene& scene, glm::vec3 cameraPos);
