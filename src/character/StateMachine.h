@@ -5,7 +5,8 @@ enum class CharacterState {
     Walking,
     Running,
     UsingTool,
-    Jumping
+    Jumping,
+    Sitting  // the Idle clip with a seated pose layered on top (NPC::sitAmount)
 };
 
 class StateMachine {

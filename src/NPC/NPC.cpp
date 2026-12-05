@@ -24,6 +24,7 @@ NPC::NPC()
     animations[CharacterState::Running]  = std::make_unique<RunAnimation>();
     animations[CharacterState::Jumping]  = std::make_unique<JumpAnimation>();
     animations[CharacterState::UsingTool] = std::make_unique<ToolUseAnimation>();
+    animations[CharacterState::Sitting]  = std::make_unique<IdleAnimation>();
 }
 
 NPC::~NPC() {
@@ -68,6 +69,7 @@ std::string NPC::StateClip(CharacterState state) const {
     const std::string clip = GetCharacterStateClip(state);
     if (!characterModel || characterModel->HasAnimation(clip)) return clip;
     if (state == CharacterState::UsingTool && characterModel->HasAnimation("Plant")) return "Plant";
+    if (state == CharacterState::Sitting && characterModel->HasAnimation("Idle")) return "Idle"; // seat pose is layered on
     return clip;
 }
 
@@ -77,6 +79,9 @@ void NPC::Update(float dt) {
     animationTime += dt;
     AdvancePreview(dt);
     sm.Update(dt);
+    // Sit down on arrival at a tavern seat, stand up when the visit ends.
+    const bool seated = (activityHours > 0 && activity.type == JobType::VisitTavern);
+    sitAmount = std::clamp(sitAmount + (seated ? dt : -dt) / .4f, 0.0f, 1.0f);
     
     // Always update skeleton for animation data (even when rendering model)
     skeleton.ResetPose();
@@ -108,6 +113,8 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
     if (characterModel) {
         glm::vec3 renderPos = worldPosition;
         renderPos.y -= GetGroundOffset();
+        // Seated: lower the body so the pelvis (HipHeight up when standing) rests on the seat.
+        renderPos.y -= sitAmount * std::max(0.0f, HipHeight * worldScale - SeatHeight);
         glm::mat4 transform = glm::translate(glm::mat4(1.0f), renderPos);
         transform = glm::rotate(transform, worldRotation, glm::vec3(0.0f, 1.0f, 0.0f));
         transform = glm::scale(transform, glm::vec3(modelScale * worldScale));
@@ -125,7 +132,7 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
         playback.blend = preview ? 1.0f : sm.GetBlend();
         playback.loop = preview ? previewLoop : true;
         playback.inPlace = true;
-        characterModel->Render(shader, transform, skeleton, playback);
+        characterModel->Render(shader, transform, skeleton, playback, sitAmount);
     } else {
         // Fallback to skeleton rendering
         skeleton.Render(shader, GetWorldTransform());
@@ -322,6 +329,9 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
         if (job.type == JobType::VisitWell || job.type == JobType::Store || job.type == JobType::FetchCrops) {
             previewAnimation.clear();
             sm.ChangeState(CharacterState::UsingTool, 0.15f);
+        } else if (job.type == JobType::VisitTavern) {
+            previewAnimation.clear();
+            sm.ChangeState(CharacterState::Sitting, 0.4f);
         } else Idle();
         return;
     }

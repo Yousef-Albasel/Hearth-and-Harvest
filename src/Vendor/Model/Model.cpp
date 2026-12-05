@@ -336,7 +336,7 @@ std::vector<glm::mat4> Model::GetBindPoseTransforms() const {
 }
 
 std::vector<glm::mat4> Model::EvaluatePose(const AnimationPlayback& playback,
-    const NodeRotations& rotations) const {
+    const NodeRotations& rotations, const NodeRotations& overlay) const {
     std::vector<glm::mat4> localPose;
     for (const auto& node : m_rig.Nodes()) localPose.push_back(node.local);
     for (const auto& rotation : rotations) {
@@ -353,6 +353,10 @@ std::vector<glm::mat4> Model::EvaluatePose(const AnimationPlayback& playback,
     if (current != m_clips.end())
         localPose = current->second.EvaluateLocal(playback.timeSeconds, blend, localPose,
             playback.loop, playback.inPlace);
+    for (const auto& rotation : overlay) {
+        const int node = m_rig.FindNode(rotation.first);
+        if (node >= 0) localPose[node] *= glm::mat4_cast(rotation.second);
+    }
     return SkinningMatrices(m_rig.ToModelSpace(localPose));
 }
 } // namespace vendor

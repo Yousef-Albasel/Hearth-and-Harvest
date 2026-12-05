@@ -40,17 +40,37 @@ vendor::NodeRotations CharacterModel::ProceduralRotations(const Skeleton& skelet
     return rotations;
 }
 
+// Seated: thighs forward, knees bent back, a slight lean toward the table, hands toward the lap.
+// Angles are in each bone's local frame of the people_unity rig; amount blends from standing.
+vendor::NodeRotations CharacterModel::SitPose(float amount) {
+    vendor::NodeRotations pose;
+    if (amount <= 0) return pose;
+    const auto bend = [&](const char* bone, glm::vec3 axis, float degrees) {
+        pose.emplace(bone, glm::angleAxis(glm::radians(degrees) * amount, axis));
+    };
+    const glm::vec3 x{1, 0, 0};
+    bend("Thigh_L", x, -90);   // thighs forward, level with the seat
+    bend("Thigh_R", x, -90);
+    bend("Calf_L", x, 90);     // shins straight down
+    bend("Calf_R", x, 90);
+    bend("Spine_02", x, 8);    // a slight lean
+    bend("Upperarm_L", x, 30); // hands toward the lap
+    bend("Upperarm_R", x, 30);
+    return pose;
+}
+
 void CharacterModel::Render(Shader& shader, const glm::mat4& transform,
-    const Skeleton& skeleton, const vendor::AnimationPlayback& playback) const {
+    const Skeleton& skeleton, const vendor::AnimationPlayback& playback, float sit) const {
     // The shadow pass and the main pass draw the same pose in one frame: evaluate it once.
     auto rotations = ProceduralRotations(skeleton);
     const auto& p = poseCache.playback;
     const bool same = poseCache.valid && p.clip == playback.clip && p.previousClip == playback.previousClip &&
         p.timeSeconds == playback.timeSeconds && p.previousTimeSeconds == playback.previousTimeSeconds &&
         p.blend == playback.blend && p.loop == playback.loop && p.previousLoop == playback.previousLoop &&
-        p.inPlace == playback.inPlace && poseCache.rotations == rotations;
+        p.inPlace == playback.inPlace && poseCache.rotations == rotations && poseCache.sit == sit;
     if (!same) {
-        poseCache.pose = m_model.EvaluatePose(playback, rotations);
+        poseCache.pose = m_model.EvaluatePose(playback, rotations, SitPose(sit));
+        poseCache.sit = sit;
         poseCache.playback = playback;
         poseCache.rotations = std::move(rotations);
         poseCache.valid = true;

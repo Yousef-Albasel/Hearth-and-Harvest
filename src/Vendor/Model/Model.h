@@ -64,8 +64,10 @@ public:
         const auto clip = m_clips.find(name);
         return clip == m_clips.end() ? 0.0 : clip->second.Duration();
     }
+    // rotations apply before the clips (clips may replace them); overlay applies after the clips,
+    // on top of the animated pose (e.g. a seated pose over Idle).
     std::vector<glm::mat4> EvaluatePose(const AnimationPlayback& playback,
-        const NodeRotations& rotations = {}) const;
+        const NodeRotations& rotations = {}, const NodeRotations& overlay = {}) const;
     std::vector<glm::mat4> GetBindPoseTransforms() const;
 
     bool HasBones() const { return !m_bones.empty(); }

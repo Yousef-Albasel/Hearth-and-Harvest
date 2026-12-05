@@ -50,7 +50,7 @@ static void DrawNPC(EditorContext& c) {
         ImGui::Text("Bones: %d", npc.GetModel() ? npc.GetModel()->GetBoneCount() : 0);
     }
     if (Section("Jobs")) {
-        const char* states[] = {"Idle", "Walking", "Running", "Using tool", "Jumping"};
+        const char* states[] = {"Idle", "Walking", "Running", "Using tool", "Jumping", "Sitting"};
         ImGui::Text("Now: %s", npc.CurrentJobText().c_str());
         ImGui::Text("State: %s   Stored at barn: %d", states[static_cast<int>(npc.GetCurrentState())], npc.GetStoredCrops());
         float speed = npc.GetMoveSpeed();

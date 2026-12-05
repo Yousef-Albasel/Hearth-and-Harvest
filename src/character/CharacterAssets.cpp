@@ -129,6 +129,7 @@ const char* GetCharacterStateClip(CharacterState state) {
     case CharacterState::Running: return "Running";
     case CharacterState::UsingTool: return "UsingTool";
     case CharacterState::Jumping: return "Jumping";
+    case CharacterState::Sitting: return "Sitting";
     default: return "";
     }
 }

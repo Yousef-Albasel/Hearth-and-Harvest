@@ -39,6 +39,7 @@ class NPC{
         Job activity;              // the activity in progress while activityHours > 0
         float activityHours = 0.0f; // game hours left at the current activity
         bool hidden = false;       // asleep indoors
+        float sitAmount = 0.0f;    // 0 standing .. 1 seated (tavern visits); eases over ~0.4 s
         int storedCrops = 0;       // crops kept in the barn (saved with the world)
         float moveSpeed = 3.0f;
 
@@ -138,6 +139,9 @@ class NPC{
         // What the NPC is doing now, for the inspector: "Sleep (5.2 h left)", "Water tile (51, 24)"...
         std::string CurrentJobText() const;
         bool IsHidden() const { return hidden; }
+        bool IsSeated() const { return sitAmount > 0; }
+        static constexpr float SeatHeight = .48f; // stool top, world units
+        static constexpr float HipHeight = .92f;  // pelvis above the feet when standing (people_unity models)
         int GetStoredCrops() const { return storedCrops; }
         void SetStoredCrops(int crops) { storedCrops = std::max(0, crops); }
         // True while the NPC is at, or on its way to, a job of this type (tavern seat reservations).

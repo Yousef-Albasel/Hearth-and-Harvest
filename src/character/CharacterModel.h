@@ -18,8 +18,9 @@ public:
     int GetBoneCount() const { return m_model.GetBoneCount(); }
     float GetModelHeight() const { return m_model.GetModelHeight(); }
     glm::vec3 GetModelMin() const { return m_model.GetModelMin(); }
+    // sit: 0 standing .. 1 seated; bends hips and knees over the animated pose.
     void Render(Shader& shader, const glm::mat4& transform, const Skeleton& skeleton,
-        const vendor::AnimationPlayback& playback) const;
+        const vendor::AnimationPlayback& playback, float sit = 0) const;
 
 private:
     vendor::Model m_model;
@@ -27,9 +28,11 @@ private:
         bool valid = false;
         vendor::AnimationPlayback playback;
         vendor::NodeRotations rotations;
+        float sit = 0;
         std::vector<glm::mat4> pose;
     };
     mutable PoseCache poseCache; // last evaluated pose, reused while playback is unchanged
     std::string m_path;
     static vendor::NodeRotations ProceduralRotations(const Skeleton& skeleton);
+    static vendor::NodeRotations SitPose(float amount);
 };
