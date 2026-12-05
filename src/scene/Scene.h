@@ -64,12 +64,22 @@ public:
     // Tavern garden seats; seatOwners[i] is the id of the NPC holding seat i tonight ("" when free).
     std::vector<VillageLayout::Seat> tavernSeats;
     std::vector<std::string> seatOwners;
-    std::vector<glm::vec3> marketSpots;  // where traders stand at the stalls (the player trades there too)
-    // The player's own coins, seeds and harvested crops (planting uses a seed; E at a stall trades).
+    std::vector<glm::vec3> marketSpots, marketLooks; // where customers stand at each stall, and what they face
+    std::vector<glm::ivec2> marketTiles;           // the same spots as walkable tiles
+    std::vector<glm::vec3> merchantSpots;          // the merchant's post at each stall
+    // The player's own coins, seeds and harvested crops (planting uses a seed; crops are sold to the merchant).
     struct Purse { int money = 10, seeds = 8, crops = 0; } purse;
-    static constexpr float tradeReach = 3.0f;    // metres from a market spot
-    bool PlayerAtMarket() const;
-    std::string TradeHint() const;               // "[E] Sell 3 crops (+15 coins)", or "" away from the stalls
+    static constexpr float tradeReach = 3.0f;    // metres from the merchant (or a stall, for "closed")
+    const NPC* Merchant() const;                 // nullptr when no persona has role "merchant"
+    bool MerchantAtStall() const;                // market hours and he is standing at one of his posts
+    bool PlayerNearMerchant() const;
+    bool PlayerAtMarket() const;                 // near a stall or the merchant
+    std::string TradeHint() const;               // "[E] Trade with Godric", "Market closed (opens 08:00)", or ""
+    // E next to the merchant opens the trade panel; keys 1-4 pick a deal while it is open.
+    bool tradeOpen = false;
+    struct Deal { std::string label; int coins; bool possible; };
+    std::vector<Deal> TradeDeals() const;        // sell all, sell 1, buy 1 seed, buy 5 seeds
+    void Trade(int deal);
     int selectedNPC = 0; // the NPC the editor inspects and previews
     NPC& ActiveNPC() { return *npcs[std::clamp(selectedNPC, 0, int(npcs.size()) - 1)]; }
     const NPC& ActiveNPC() const { return *npcs[std::clamp(selectedNPC, 0, int(npcs.size()) - 1)]; }

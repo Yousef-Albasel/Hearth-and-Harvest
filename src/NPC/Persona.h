@@ -15,9 +15,11 @@ struct NPCTraits {
     int money = 0, numCrops = 0, seeds = 10;
     std::string model = "peasant_1";
     FarmPlot farm;
-    std::string role = "farmer";   // "farmer" (gets a farmstead) or "tavern_keeper" (runs the tavern, no farm)
+    std::string role = "farmer";   // "farmer" (gets a farmstead), "tavern_keeper" or "merchant" (no farm)
     std::string leisure = "plaza"; // favourite evening: "plaza", "tavern" or "home"
+    bool IsFarmer() const { return role == "farmer"; }
     bool IsKeeper() const { return role == "tavern_keeper"; }
+    bool IsMerchant() const { return role == "merchant"; }
 
     bool Valid() const {
         return name.size() <= 128 && name.find_first_not_of(" \r\n\t") != std::string::npos &&
@@ -25,7 +27,7 @@ struct NPCTraits {
             money >= 0 && numCrops >= 0 && seeds >= 0 && !model.empty() && model.size() <= 64 &&
             farm.x >= 0 && farm.z >= 0 && farm.width >= 0 && farm.height >= 0 &&
             farm.width <= 128 && farm.height <= 128 &&
-            (role == "farmer" || role == "tavern_keeper") &&
+            (role == "farmer" || role == "tavern_keeper" || role == "merchant") &&
             (leisure == "plaza" || leisure == "tavern" || leisure == "home");
     }
 };

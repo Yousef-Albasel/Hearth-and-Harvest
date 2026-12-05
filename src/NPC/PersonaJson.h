@@ -30,6 +30,6 @@ inline void from_json(const nlohmann::json& j, NPCTraits& t) {
         const auto& f = j.at("farm");
         parsed.farm = {count(f,"x",0), count(f,"z",0), count(f,"width",0), count(f,"height",0)};
     }
-    if(!parsed.Valid()) throw std::invalid_argument("NPC needs a name (1-128 bytes), persona (1-2048 bytes), a model id, a valid farm, role farmer|tavern_keeper and leisure plaza|tavern|home");
+    if(!parsed.Valid()) throw std::invalid_argument("NPC needs a name (1-128 bytes), persona (1-2048 bytes), a model id, a valid farm, role farmer|tavern_keeper|merchant and leisure plaza|tavern|home");
     t = std::move(parsed);
 }

@@ -27,7 +27,7 @@ Each farmer keeps their own barn count (`storedCrops`, saved with the world).
 
 Each farmer picks the plaza, the tavern or home. The persona's `"leisure"` favourite is three times as likely as each other option. The pick is fixed per farmer and day, so it doesn't change during the evening. The tavern needs it to be open, the price of a drink in hand, and a free seat; otherwise the farmer goes to the plaza.
 
-Each table in the garden has four seats. A farmer reserves one when planning the visit (`Scene::seatOwners`), so two villagers never share a seat. The reservation ends when the visit does. The visitor stands at the seat facing the table (there is no sitting clip yet) until 21:00, then pays the keeper.
+Each table in the garden has four seats. A farmer reserves one when planning the visit (`Scene::seatOwners`), so two villagers never share a seat. The reservation ends when the visit does. The visitor sits on the stool facing the table (a seated pose layered over Idle) until 21:00, then pays the keeper.
 
 ## Tavern keeper (`PlanKeeperDay`)
 
@@ -45,6 +45,18 @@ The inn is placed beside a path like a landmark (`path`, `along`, `lateral`), wi
 
 Tables, benches, lanterns and the cart collide. Stools don't, so villagers can stand at them. The stools, bench, lantern and cart come from Kenney's Fantasy Town Kit 2.0 (CC0, `assets/buildings/kenney/License.txt`).
 
+## Merchant
+
+The merchant is a persona with `"role": "merchant"` (`assets/personas/npc_merchant.json`, Godric). He has no farm.
+
+| Hours | Merchant |
+|---|---|
+| Until 07:00, and from closing (18:00) | Sleeps at the inn |
+| 07:00 until opening (08:00) | Walks to his stall and waits |
+| While open | Keeps one stall, switching to the other every two hours (`MerchantStall`) |
+
+His post at each stall is `places.merchant` in `village.json` (in front of the stall, facing the customers). Farmers trade at whichever stall he keeps at the time.
+
 ## Player
 
-At a stall, the HUD shows `[E] Sell N crops (+coins)`, or `[E] Buy N seeds` (up to 5) when you have no crops. Your purse (coins, seeds, crops) is shown under the clock and saved with the world. Planting a plot uses one seed, and harvesting gives one crop.
+Walk up to the merchant (within 3 m) while he is at a stall in market hours: the HUD shows `[E] Trade with Godric`. E opens a small trade panel; keys 1-4 sell all crops, sell 1, buy 1 seed or buy 5 seeds (greyed out when you can't). E again, walking away or closing time closes it. Near the stalls at other times the HUD says `Market closed (opens 08:00)`, or where he is. E next to the merchant never tills or plants. Your purse (coins, seeds, crops) is shown under the clock and saved with the world. Planting a plot uses one seed, and harvesting gives one crop.

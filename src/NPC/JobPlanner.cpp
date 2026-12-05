@@ -2,6 +2,7 @@
 #include "environment/Farm.h"
 #include "Vendor/nlohmann/json.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <stdexcept>
@@ -155,6 +156,21 @@ std::vector<Job> PlanDay(const NPCTraits& traits, const Farm& farm, glm::vec3 po
     if(traits.numCrops > 0)
         return Activity(JobType::Store, places.store, .25f, places.storeLook);
     return Activity(JobType::Rest, places.home, std::min(1.0f, 19 - hour), places.homeLook);
+}
+
+size_t MerchantStall(float hour, size_t stalls) {
+    return stalls == 0 ? 0 : size_t(std::max(hour, 0.0f) / 2) % stalls;
+}
+
+std::vector<Job> PlanMerchantDay(const VillagePlaces& places, const DayState& day, const Economy& economy) {
+    const float hour = day.hour;
+    if(hour >= economy.marketClose || hour < 7 || places.serveTiles.empty())
+        return Activity(JobType::Sleep, places.home, 0, places.homeLook, 7);
+    const size_t i = MerchantStall(std::max(hour, economy.marketOpen), places.serveTiles.size());
+    auto jobs = Activity(JobType::Serve, places.serveTiles[i], 0, places.serveLooks[i],
+        economy.MarketOpen(hour) ? std::min(economy.marketClose, std::floor(hour / 2) * 2 + 2) : economy.marketOpen);
+    if(!jobs.empty()) jobs[0].spot = places.serveSpots[i];
+    return jobs;
 }
 
 std::vector<Job> PlanKeeperDay(const VillagePlaces& places, const DayState& day, const Economy& economy) {

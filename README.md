@@ -51,7 +51,7 @@ resolution, distance and the haze.
 
 Farmers sell crops and buy seeds at the plaza market stalls, at fixed prices from
 `assets/world/market.json`; crops kept in the barn are saved with the world. In play,
-press E at a stall to sell your crops or buy seeds (planting uses a seed). East of the
+walk up to Godric the merchant and press E to trade crops and seeds (planting uses a seed). East of the
 plaza, the tavern has an outdoor garden; its keeper (`npc_tavern_keeper.json`) opens at
 10:00 and closes at 23:00. In the evening each farmer goes to the plaza, the tavern or
 home, by their persona's `"leisure"` favourite. See

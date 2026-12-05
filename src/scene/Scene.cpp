@@ -1,6 +1,7 @@
 #include "Scene.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <iterator>
 #include "persistence/ScenePersistence.h"
@@ -152,7 +153,8 @@ static void SpawnVillagers(Scene& scene) {
 }
 
 // Load each NPC's model, till its plot and stand it at home (the farmstead gate, or in front of the plot).
-// Farmers take the farmsteads in order; the tavern keeper has no farm and starts at the tavern door.
+// Farmers take the farmsteads in order; the tavern keeper (at the tavern door) and the merchant
+// (at his first stall) have no farm.
 static void PlaceVillagers(Scene& scene, const VillageLayout& village) {
     const auto& farmsteads=village.farmsteads;
     auto& terrain=scene.farm.GetTerrain();
@@ -162,11 +164,12 @@ static void PlaceVillagers(Scene& scene, const VillageLayout& village) {
         ModelType type=ModelType::Peasant1;
         if(!FindModelById(npc->GetTraits().model, type)) scene.Log("Unknown model for " + npc->GetId());
         npc->Init(type);
-        if(npc->GetTraits().IsKeeper()) {
+        if(!npc->GetTraits().IsFarmer()) {
             auto traits=npc->GetTraits(); traits.farm={}; npc->SetTraits(traits);
-            glm::vec3 door=village.tavernDoor;
-            door.y=scene.farm.GetHeightAt(door.x,door.z)+npc->GetGroundOffset();
-            npc->SetTransform(door, 0, 1);
+            glm::vec3 start=village.tavernDoor;
+            if(traits.IsMerchant() && !village.merchantSpots.empty()) start=village.merchantSpots[0];
+            start.y=scene.farm.GetHeightAt(start.x,start.z)+npc->GetGroundOffset();
+            npc->SetTransform(start, 0, 1);
             continue;
         }
         const size_t i=farmer++;
@@ -221,7 +224,7 @@ void Scene::Init() {
     VillageLayout village;
     try {
         std::vector<std::string> names;
-        for(const auto& npc:npcs) if(!npc->GetTraits().IsKeeper()) names.push_back(npc->GetTraits().name);
+        for(const auto& npc:npcs) if(npc->GetTraits().IsFarmer()) names.push_back(npc->GetTraits().name);
         village=BuildVillage(villageFile,names,propModels);
         farm.Init(village.farm);
     } catch(const std::exception& e) {
@@ -263,6 +266,9 @@ void Scene::Init() {
     };
     routines.assign(npcs.size(), {});
     marketSpots=village.marketSpots;
+    merchantSpots=village.merchantSpots;
+    marketTiles.clear(); marketLooks=village.marketLooks;
+    for(const auto& spot:marketSpots) marketTiles.push_back(walkable(spot));
     tavernSeats=village.tavernSeats;
     seatOwners.assign(tavernSeats.size(), {});
     size_t farmer=0;
@@ -277,6 +283,15 @@ void Scene::Init() {
                 int tx, tz;
                 if(!terrain.WorldToTile(spot.x,spot.z,tx,tz)) continue;
                 r.serveTiles.push_back({tx,tz}); r.serveSpots.push_back(spot); r.serveLooks.push_back(table);
+            }
+            continue;
+        }
+        if(npcs[i]->GetTraits().IsMerchant()) {
+            // Sleeps at the inn; by day keeps one stall at a time, facing his customers.
+            r.home=walkable(village.tavernDoor); r.homeLook=village.tavernDoor*2.0f-village.tavern;
+            for(size_t s=0;s<village.merchantSpots.size();++s) {
+                r.serveTiles.push_back(walkable(village.merchantSpots[s]));
+                r.serveSpots.push_back(village.merchantSpots[s]); r.serveLooks.push_back(village.merchantLooks[s]);
             }
             continue;
         }
@@ -353,7 +368,17 @@ static void PlanNPC(Scene& scene, size_t index) {
         for (const auto& job : PlanKeeperDay(scene.routines[index], day, scene.economy)) npc.QueueJob(job);
         return;
     }
+    if (npc.GetTraits().IsMerchant()) {
+        for (const auto& job : PlanMerchantDay(scene.routines[index], day, scene.economy)) npc.QueueJob(job);
+        return;
+    }
     VillagePlaces places = scene.routines[index];
+    // Trade at the stall the merchant keeps right now.
+    if (scene.Merchant() && !scene.marketTiles.empty()) {
+        const size_t stall = MerchantStall(std::max(day.hour, scene.economy.marketOpen), scene.marketTiles.size());
+        places.market = scene.marketTiles[stall];
+        places.marketLook = scene.marketLooks[stall];
+    }
     int seat = -1;
     if (day.hour >= 19 && day.hour < 21 && EveningChoice(npc.GetTraits(), day.day, day.id) == Leisure::Tavern) {
         for (size_t i = 0; i < scene.seatOwners.size() && seat < 0; ++i) if (scene.seatOwners[i] == npc.GetId()) seat = int(i);
@@ -389,6 +414,7 @@ void Scene::Update(float dt, bool updatePlayer) {
     }
     farm.Update(float(hours));
     messageTimer = std::max(0.0f, messageTimer - dt);
+    if (tradeOpen && !(PlayerNearMerchant() && MerchantAtStall())) tradeOpen = false; // walked off, or closing time
     if (messageTimer == 0) interactionMessage.clear();
     if (updatePlayer) {
         auto p = player.GetPosition();
@@ -451,45 +477,71 @@ void Scene::ReloadAnimations() {
         Log("Animation files reloaded.");
     }
 }
-bool Scene::PlayerAtMarket() const {
-    const auto p = player.GetPosition();
-    for (const auto& spot : marketSpots)
-        if (glm::length(glm::vec2(spot.x - p.x, spot.z - p.z)) < tradeReach) return true;
+const NPC* Scene::Merchant() const {
+    for (const auto& npc : npcs) if (npc->GetTraits().IsMerchant()) return npc.get();
+    return nullptr;
+}
+bool Scene::MerchantAtStall() const {
+    const NPC* merchant = Merchant();
+    if (!merchant || merchant->IsHidden() || !economy.MarketOpen(clock.HourOfDay())) return false;
+    const auto m = merchant->GetPosition();
+    for (const auto& spot : merchantSpots)
+        if (glm::length(glm::vec2(spot.x - m.x, spot.z - m.z)) < 1.5f) return true;
     return false;
 }
-// At a stall the player sells every crop first; with none left, buys up to 5 seeds.
-static int SeedsToBuy(const Scene& scene) {
-    const int price = std::max(1, scene.economy.seedPrice);
-    return std::min(5, scene.purse.money / price);
+static float FlatDistance(glm::vec3 a, glm::vec3 b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
+bool Scene::PlayerNearMerchant() const {
+    const NPC* merchant = Merchant();
+    return merchant && !merchant->IsHidden() && FlatDistance(merchant->GetPosition(), player.GetPosition()) < tradeReach;
+}
+bool Scene::PlayerAtMarket() const {
+    const auto p = player.GetPosition();
+    if (PlayerNearMerchant()) return true;
+    for (const auto* spots : {&marketSpots, &merchantSpots})
+        for (const auto& spot : *spots) if (FlatDistance(spot, p) < tradeReach) return true;
+    return false;
+}
+static std::string Hour(float hour) {
+    char text[8]; std::snprintf(text, sizeof(text), "%02d:00", int(hour)); return text;
 }
 std::string Scene::TradeHint() const {
-    if (!PlayerAtMarket()) return "";
-    if (!economy.MarketOpen(clock.HourOfDay())) return "The market is closed";
-    if (purse.crops > 0)
-        return "[E] Sell " + std::to_string(purse.crops) + " crops (+" + std::to_string(purse.crops * economy.cropPrice) + " coins)";
-    const int seeds = SeedsToBuy(*this);
-    if (seeds > 0) return "[E] Buy " + std::to_string(seeds) + " seeds (-" + std::to_string(seeds * economy.seedPrice) + " coins)";
-    return "Nothing to sell, and no coins for seeds";
+    if (tradeOpen || !PlayerAtMarket()) return "";
+    const NPC* merchant = Merchant();
+    if (!economy.MarketOpen(clock.HourOfDay()) || !merchant)
+        return "Market closed (opens " + Hour(economy.marketOpen) + ")";
+    const std::string& name = merchant->GetTraits().name;
+    if (PlayerNearMerchant() && MerchantAtStall()) return "[E] Trade with " + name;
+    if (FlatDistance(merchant->GetPosition(), player.GetPosition()) < 8) return "Walk up to " + name + " to trade";
+    return name + " is at the other stall";
+}
+std::vector<Scene::Deal> Scene::TradeDeals() const {
+    const int crop = economy.cropPrice, seed = std::max(1, economy.seedPrice);
+    return {
+        {"Sell all crops (" + std::to_string(purse.crops) + ")", purse.crops * crop, purse.crops > 0},
+        {"Sell 1 crop", crop, purse.crops > 0},
+        {"Buy 1 seed", -seed, purse.money >= seed},
+        {"Buy 5 seeds", -5 * seed, purse.money >= 5 * seed},
+    };
+}
+void Scene::Trade(int deal) {
+    const auto deals = TradeDeals();
+    if (!tradeOpen || deal < 0 || deal >= int(deals.size()) || !deals[deal].possible) return;
+    const int seed = std::max(1, economy.seedPrice);
+    const int sold = deal == 0 ? purse.crops : deal == 1 ? 1 : 0, bought = deal == 2 ? 1 : deal == 3 ? 5 : 0;
+    purse.crops -= sold; purse.seeds += bought;
+    purse.money += sold * economy.cropPrice - bought * seed;
+    interactionMessage = sold ? "Sold " + std::to_string(sold) + (sold == 1 ? " crop" : " crops") + " for " + std::to_string(sold * economy.cropPrice) + " coins"
+                              : "Bought " + std::to_string(bought) + (bought == 1 ? " seed" : " seeds") + " for " + std::to_string(bought * seed) + " coins";
+    messageTimer = 2.5f; Log(interactionMessage);
 }
 void Scene::Interact() {
     auto p = player.GetPosition();
     const auto say = [&](const std::string& message) {
         interactionMessage = message; messageTimer = 2.5f; Log(message);
     };
-    if (PlayerAtMarket()) {
-        if (!economy.MarketOpen(clock.HourOfDay())) { say("The market is closed"); return; }
-        if (purse.crops > 0) {
-            const int earned = purse.crops * economy.cropPrice;
-            say("Sold " + std::to_string(purse.crops) + " crops for " + std::to_string(earned) + " coins");
-            purse.money += earned; purse.crops = 0;
-            return;
-        }
-        if (const int seeds = SeedsToBuy(*this); seeds > 0) {
-            purse.money -= seeds * economy.seedPrice; purse.seeds += seeds;
-            say("Bought " + std::to_string(seeds) + " seeds for " + std::to_string(seeds * economy.seedPrice) + " coins");
-        }
-        return;
-    }
+    // The merchant comes first, so E at the market never tills or plants by accident.
+    if (PlayerNearMerchant() && MerchantAtStall()) { tradeOpen = !tradeOpen; return; }
+    if (PlayerAtMarket()) { say(TradeHint()); return; }
     const TileType before = farm.GetTileTypeAt(p.x, p.z);
     if (before == TileType::Plot && farm.IsOnFarmPlot(p.x, p.z) && purse.seeds <= 0) {
         say("No seeds. Buy some at the market stalls.");

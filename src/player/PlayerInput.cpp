@@ -29,6 +29,12 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
         (void)previousPosition;
         if (wasActive && jump && !spaceDown) scene.player.Jump();
         if (wasActive && interact && !interactDown) scene.Interact();
+        // Trade panel: 1-4 pick a deal.
+        for (int i = 0; i < 4; ++i) {
+            const bool down = glfwGetKey(window, GLFW_KEY_1 + i) == GLFW_PRESS;
+            if (wasActive && scene.tradeOpen && down && !dealDown[i]) scene.Trade(i);
+            dealDown[i] = down;
+        }
     }
     lastX = x; lastY = y; wasActive = active; spaceDown = jump; interactDown = interact;
 }

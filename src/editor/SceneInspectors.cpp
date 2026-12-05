@@ -21,6 +21,7 @@ static void DrawNPC(EditorContext& c) {
         ImGui::Text("Money: %d coins   Seeds: %d",traits.money,traits.seeds);
         ImGui::Text("Crops: %d carried, %d in the barn",traits.numCrops,npc.GetStoredCrops());
         if(traits.IsKeeper()) ImGui::Text("Role: tavern keeper (no farm)");
+        else if(traits.IsMerchant()) ImGui::Text("Role: merchant at the market stalls (no farm)");
         else {
             ImGui::Text("Farm: tiles (%d, %d), %d x %d",traits.farm.x,traits.farm.z,traits.farm.width,traits.farm.height);
             const char* choices[]={"plaza","tavern","home"};

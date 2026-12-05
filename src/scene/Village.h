@@ -47,7 +47,8 @@ struct VillageLayout {
     glm::vec3 plaza{0};                  // what chatting villagers face
     std::vector<glm::vec3> chatSpots;    // one per villager, cycled
     // Market: where traders stand (in front of the stalls) and what they face.
-    std::vector<glm::vec3> marketSpots, marketLooks;
+    std::vector<glm::vec3> marketSpots, marketLooks;     // where customers stand at each stall
+    std::vector<glm::vec3> merchantSpots, merchantLooks; // the merchant's post at each stall
     // Tavern (the "tavern" block): the inn, the spot outside its door, and the outdoor seats.
     struct Seat { glm::vec3 spot{0}, table{0}; };
     glm::vec3 tavern{0}, tavernDoor{0};

@@ -379,6 +379,10 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
             v.marketSpots.push_back(c.World(at(m.at("at"))));
             v.marketLooks.push_back(c.World(at(m.at("look"))));
         }
+        for (const auto& m : p.value("merchant", Json::array())) {
+            v.merchantSpots.push_back(c.World(at(m.at("at"))));
+            v.merchantLooks.push_back(c.World(at(m.at("look"))));
+        }
     }
 
     // 4. Farmsteads along the paths. Slot i uses path i % P on its right side, ring i / P:

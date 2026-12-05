@@ -33,7 +33,7 @@ struct VillagePlaces {
     // A tavern seat the scene reserved for this NPC tonight (tile -1: none).
     glm::ivec2 seat{-1};
     glm::vec3 seatSpot{0}, seatLook{0};
-    // Tavern keeper only: the tavern door is home; these are spots between the tables to tend.
+    // Tavern keeper: spots between the tables to tend. Merchant: his post at each market stall.
     std::vector<glm::ivec2> serveTiles;
     std::vector<glm::vec3> serveSpots, serveLooks; // where to stand, the table to face
 };
@@ -71,6 +71,12 @@ std::vector<Job> PlanDay(const NPCTraits& traits, const Farm& farm, glm::vec3 po
 // The tavern keeper: sleeps in the tavern until 07:00, waits at the door until opening,
 // then tends the outdoor tables (a short stop at a table, then back to the door) until closing.
 std::vector<Job> PlanKeeperDay(const VillagePlaces& places, const DayState& day, const Economy& economy);
+
+// The merchant: sleeps at the inn until 07:00, walks to his stall and waits for opening, then
+// keeps one stall at a time (switching every two hours) until closing, then back to the inn.
+std::vector<Job> PlanMerchantDay(const VillagePlaces& places, const DayState& day, const Economy& economy);
+// Which stall the merchant keeps at this hour (farmers go there to trade with him).
+size_t MerchantStall(float hour, size_t stalls);
 
 // World-space center of a tile, on the ground plane.
 glm::vec3 TileCenter(const Farm& farm, int x, int z);
