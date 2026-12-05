@@ -372,8 +372,6 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
         const auto& p = j.at("places");
         const auto at = [&](const Json& a) { return c.center + glm::vec2{a.at(0).get<float>(), a.at(1).get<float>()}; };
         v.plaza = c.World(c.center);
-        v.well = c.World(c.center);
-        if (p.contains("well")) v.wellSpot = c.World(at(p.at("well")));
         for (const auto& s : p.value("chat", Json::array())) v.chatSpots.push_back(c.World(at(s)));
         for (const auto& m : p.value("market", Json::array())) {
             v.marketSpots.push_back(c.World(at(m.at("at"))));

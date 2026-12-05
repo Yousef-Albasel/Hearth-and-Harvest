@@ -14,7 +14,7 @@ The file is read at start. When it is missing or invalid the game logs it and us
 
 ## Farmer routine (`PlanDay` in `src/NPC/JobPlanner.cpp`)
 
-During work hours (06:00-19:00), after the morning well visit, while the market is open:
+During work hours (06:00-19:00), while the market is open:
 
 1. **Sell**: carried + barn crops >= `sellWhenHolding`, or any crops after `sellAfterHour`.
    With crops in the barn the farmer first fetches them (*Fetch crops from the barn*), then walks to its stall (*Sell crops at the market*): money += crops x price.
@@ -51,7 +51,8 @@ The merchant is a persona with `"role": "merchant"` (`assets/personas/npc_mercha
 
 | Hours | Merchant |
 |---|---|
-| Until 07:00, and from closing (18:00) | Sleeps at the inn |
+| 21:00 until 07:00 | Sleeps at the inn |
+| From closing (18:00) until 21:00 | Rests at the inn door |
 | 07:00 until opening (08:00) | Walks to his stall and waits |
 | While open | Keeps one stall, switching to the other every two hours (`MerchantStall`) |
 

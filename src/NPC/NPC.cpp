@@ -249,7 +249,6 @@ std::string NPC::CurrentJobText() const {
 }
 
 void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
-    hoursSinceWell += gameHours;
     if (activityHours > 0) {
         activityHours -= gameHours;
         if (activityHours <= 0) {
@@ -303,7 +302,6 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
         if (activityHours > 12) activityHours = .05f; // arrived after the end hour (no activity lasts 12 h)
         hidden = job.type == JobType::Sleep;
         lastJobResult = JobName(job.type);
-        if (job.type == JobType::VisitWell) hoursSinceWell = 0;
         if (job.type == JobType::Store) {
             lastJobResult = "Stored " + std::to_string(traits.numCrops) + " crops at the barn";
             storedCrops += traits.numCrops;
@@ -326,7 +324,7 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
             traits.seeds += bought;
             lastJobResult = "Bought " + std::to_string(bought) + " seeds for " + std::to_string(bought * job.price) + " coins";
         }
-        if (job.type == JobType::VisitWell || job.type == JobType::Store || job.type == JobType::FetchCrops) {
+        if (job.type == JobType::Store || job.type == JobType::FetchCrops) {
             previewAnimation.clear();
             sm.ChangeState(CharacterState::UsingTool, 0.15f);
         } else if (job.type == JobType::VisitTavern) {

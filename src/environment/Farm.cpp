@@ -431,6 +431,21 @@ std::vector<glm::vec3> Farm::FindPath(glm::vec3 from, glm::vec3 to, float radius
     int sx,sz,gx,gz;
     if(!terrain.WorldToTile(from.x,from.z,sx,sz) || !terrain.WorldToTile(to.x,to.z,gx,gz)) return {};
     const auto lookup=[&](int x,int z) { return terrain.GetTile(x,z); };
+    // A goal beside a building (a stall counter, a seat) may sit on a blocked tile: route to the
+    // walkable tile closest to the goal point instead; the last step still walks to the exact point.
+    if(!terrain.GetTile(gx,gz)->IsWalkable()) {
+        const float size=terrain.GetTileSize(), half=terrain.GetHalfSize();
+        float best=1e9f; int bx=-1, bz=-1;
+        for(int dz=-2;dz<=2;++dz) for(int dx=-2;dx<=2;++dx) {
+            const auto* tile=terrain.GetTile(gx+dx,gz+dz);
+            if(!tile || !tile->IsWalkable()) continue;
+            const glm::vec2 center(-half+(gx+dx+.5f)*size,-half+(gz+dz+.5f)*size);
+            const float d=glm::length(center-glm::vec2(to.x,to.z));
+            if(d<best) { best=d; bx=gx+dx; bz=gz+dz; }
+        }
+        if(bx<0) return {};
+        gx=bx; gz=bz;
+    }
     const auto tiles=navigation::FindTilePath(terrain.GetNumTiles(),terrain.GetTileSize(),lookup,{sx,sz},{gx,gz});
     if(tiles.empty()) return {};
     const float size=terrain.GetTileSize(), half=terrain.GetHalfSize();

@@ -5,7 +5,7 @@ The village is made of NPC farmers. Each file in `assets/personas` spawns one
 villager on a new game, with a name, persona, money, seeds and a character model;
 the village layout gives each villager a house and a fenced farm plot. Each NPC keeps
 a short job queue that a rule-based planner refills by time of day: sleep at home
-(21:00-06:00), the well first thing in the morning, farm work on its own plot (water,
+(21:00-06:00), farm work on its own plot (water,
 harvest, clear, plant, till), carrying crops to the barn, resting at home when there
 is nothing to do, and chatting at the plaza in the evening (19:00-21:00). NPCs walk
 along A* routes on the tile grid (`src/environment/Pathfinding.h`). See [one farmer: persona and proposed job tools](docs/npc-jobs.md)

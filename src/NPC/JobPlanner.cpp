@@ -130,8 +130,6 @@ std::vector<Job> PlanDay(const NPCTraits& traits, const Farm& farm, glm::vec3 po
         if(choice == Leisure::Home) return Activity(JobType::Rest, places.home, 0, places.homeLook, 21);
         return Activity(JobType::Chat, places.chat, 0, places.chatLook, 21);
     }
-    if(day.hoursSinceWell >= 8 && hour < 17)
-        return Activity(JobType::VisitWell, places.well, .3f, places.wellLook);
     if(places.market.x >= 0 && economy.MarketOpen(hour)) {
         const int crops = traits.numCrops + day.storedCrops;
         if(crops > 0 && (crops >= economy.sellWhenHolding || hour >= economy.sellAfterHour)) {
@@ -164,8 +162,10 @@ size_t MerchantStall(float hour, size_t stalls) {
 
 std::vector<Job> PlanMerchantDay(const VillagePlaces& places, const DayState& day, const Economy& economy) {
     const float hour = day.hour;
-    if(hour >= economy.marketClose || hour < 7 || places.serveTiles.empty())
+    if(hour >= 21 || hour < 7 || places.serveTiles.empty())
         return Activity(JobType::Sleep, places.home, 0, places.homeLook, 7);
+    if(hour >= economy.marketClose)
+        return Activity(JobType::Rest, places.home, 0, places.homeLook, 21);
     const size_t i = MerchantStall(std::max(hour, economy.marketOpen), places.serveTiles.size());
     auto jobs = Activity(JobType::Serve, places.serveTiles[i], 0, places.serveLooks[i],
         economy.MarketOpen(hour) ? std::min(economy.marketClose, std::floor(hour / 2) * 2 + 2) : economy.marketOpen);

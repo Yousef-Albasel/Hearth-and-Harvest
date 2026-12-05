@@ -42,7 +42,6 @@ struct VillageLayout {
     std::vector<world::MapLabel> labels; // ids empty; the caller assigns them
     std::vector<Farmstead> farmsteads;   // one per NPC, in NPC order
     // Places for the daily routine (y = 0; zero vectors when village.json has none).
-    glm::vec3 wellSpot{0}, well{0};      // where villagers stand to draw water, and the well itself
     glm::vec3 storeSpot{0}, store{0};    // in front of the storage building (a landmark with "storage": true)
     glm::vec3 plaza{0};                  // what chatting villagers face
     std::vector<glm::vec3> chatSpots;    // one per villager, cycled

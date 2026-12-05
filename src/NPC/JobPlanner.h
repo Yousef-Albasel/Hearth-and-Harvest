@@ -28,8 +28,8 @@ Economy LoadEconomy(const std::filesystem::path& file, std::string& error);
 
 // Places an NPC's day revolves around (tile coordinates, plus a point to face on arrival).
 struct VillagePlaces {
-    glm::ivec2 home{-1}, well{-1}, store{-1}, chat{-1}, market{-1};
-    glm::vec3 homeLook{0}, wellLook{0}, storeLook{0}, chatLook{0}, marketLook{0};
+    glm::ivec2 home{-1}, store{-1}, chat{-1}, market{-1};
+    glm::vec3 homeLook{0}, storeLook{0}, chatLook{0}, marketLook{0};
     // A tavern seat the scene reserved for this NPC tonight (tile -1: none).
     glm::ivec2 seat{-1};
     glm::vec3 seatSpot{0}, seatLook{0};
@@ -41,7 +41,6 @@ struct VillagePlaces {
 // What the planner needs to know about the NPC's day besides its traits.
 struct DayState {
     float hour = 8;            // hour of day
-    float hoursSinceWell = 99; // game hours since the last well visit
     int storedCrops = 0;       // crops this farmer keeps in the barn
     int day = 0;               // game day (evening choice changes daily)
     unsigned id = 0;           // stable per NPC (evening choice differs between NPCs)
@@ -60,7 +59,6 @@ int SeedsNeeded(const NPCTraits& traits, const Farm& farm);
 //   19:00-21:00 the evening choice: chat at the plaza, sit at the reserved tavern seat
 //               (open, affordable), or rest at home; the plaza when the tavern isn't possible
 //   06:00-19:00 work:
-//     the well first thing (and every 8 h, not before 17:00)
 //     market (open hours): sell when carried + barn crops >= sellWhenHolding or after sellAfterHour
 //       (fetching barn crops first); buy seeds when seeds < SeedsNeeded and money allows
 //       (keeping the price of a drink)
@@ -72,8 +70,8 @@ std::vector<Job> PlanDay(const NPCTraits& traits, const Farm& farm, glm::vec3 po
 // then tends the outdoor tables (a short stop at a table, then back to the door) until closing.
 std::vector<Job> PlanKeeperDay(const VillagePlaces& places, const DayState& day, const Economy& economy);
 
-// The merchant: sleeps at the inn until 07:00, walks to his stall and waits for opening, then
-// keeps one stall at a time (switching every two hours) until closing, then back to the inn.
+// The merchant: sleeps at the inn 21:00-07:00, walks to his stall and waits for opening, then
+// keeps one stall at a time (switching every two hours) until closing, then rests at the inn.
 std::vector<Job> PlanMerchantDay(const VillagePlaces& places, const DayState& day, const Economy& economy);
 // Which stall the merchant keeps at this hour (farmers go there to trade with him).
 size_t MerchantStall(float hour, size_t stalls);

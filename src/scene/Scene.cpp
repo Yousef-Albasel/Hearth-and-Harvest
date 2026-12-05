@@ -7,6 +7,8 @@
 #include "persistence/ScenePersistence.h"
 #include "persistence/WorldStore.h"
 #include <random>
+#include <cstdlib>
+#include <cstdio>
 #include "NPC/JobPlanner.h"
 
 world::WorldSnapshot Scene::CaptureWorld() const { return world::ScenePersistence::Capture(*this); }
@@ -153,8 +155,8 @@ static void SpawnVillagers(Scene& scene) {
 }
 
 // Load each NPC's model, till its plot and stand it at home (the farmstead gate, or in front of the plot).
-// Farmers take the farmsteads in order; the tavern keeper (at the tavern door) and the merchant
-// (at his first stall) have no farm.
+// Farmers take the farmsteads in order; the tavern keeper and the merchant have no farm and
+// start at the tavern door.
 static void PlaceVillagers(Scene& scene, const VillageLayout& village) {
     const auto& farmsteads=village.farmsteads;
     auto& terrain=scene.farm.GetTerrain();
@@ -166,8 +168,7 @@ static void PlaceVillagers(Scene& scene, const VillageLayout& village) {
         npc->Init(type);
         if(!npc->GetTraits().IsFarmer()) {
             auto traits=npc->GetTraits(); traits.farm={}; npc->SetTraits(traits);
-            glm::vec3 start=village.tavernDoor;
-            if(traits.IsMerchant() && !village.merchantSpots.empty()) start=village.merchantSpots[0];
+            glm::vec3 start=village.tavernDoor; // both lodge at the inn
             start.y=scene.farm.GetHeightAt(start.x,start.z)+npc->GetGroundOffset();
             npc->SetTransform(start, 0, 1);
             continue;
@@ -265,8 +266,12 @@ void Scene::Init() {
         return glm::ivec2(-1);
     };
     routines.assign(npcs.size(), {});
+    // Standing spots at the stalls, pushed clear of the stall colliders so walkers can reach them.
+    const auto clear=[&](glm::vec3 w) { const auto p=Colliders().Resolve({w.x,w.z},npcRadius+.05f); return glm::vec3(p.x,w.y,p.y); };
     marketSpots=village.marketSpots;
     merchantSpots=village.merchantSpots;
+    for(auto& spot:marketSpots) spot=clear(spot);
+    for(auto& spot:merchantSpots) spot=clear(spot);
     marketTiles.clear(); marketLooks=village.marketLooks;
     for(const auto& spot:marketSpots) marketTiles.push_back(walkable(spot));
     tavernSeats=village.tavernSeats;
@@ -289,16 +294,14 @@ void Scene::Init() {
         if(npcs[i]->GetTraits().IsMerchant()) {
             // Sleeps at the inn; by day keeps one stall at a time, facing his customers.
             r.home=walkable(village.tavernDoor); r.homeLook=village.tavernDoor*2.0f-village.tavern;
-            for(size_t s=0;s<village.merchantSpots.size();++s) {
-                r.serveTiles.push_back(walkable(village.merchantSpots[s]));
-                r.serveSpots.push_back(village.merchantSpots[s]); r.serveLooks.push_back(village.merchantLooks[s]);
+            for(size_t s=0;s<merchantSpots.size();++s) {
+                r.serveTiles.push_back(walkable(merchantSpots[s]));
+                r.serveSpots.push_back(merchantSpots[s]); r.serveLooks.push_back(village.merchantLooks[s]);
             }
             continue;
         }
         const size_t k=farmer++;
         if(k<village.farmsteads.size()) { r.home=walkable(village.farmsteads[k].door); r.homeLook=village.farmsteads[k].house; }
-        // Side by side at the well instead of on top of each other.
-        r.well=walkable(village.wellSpot+glm::vec3(float(int(k%3)-1)*1.6f,0,0)); r.wellLook=village.well;
         r.store=walkable(village.storeSpot); r.storeLook=village.store;
         if(!village.chatSpots.empty()) r.chat=walkable(village.chatSpots[k%village.chatSpots.size()]);
         r.chatLook=village.plaza;
@@ -307,10 +310,32 @@ void Scene::Init() {
             r.marketLook=village.marketLooks[k%village.marketSpots.size()];
         }
     }
+    // Navigation check: every villager should reach each place of its routine.
+    for(size_t i=0;i<npcs.size();++i) {
+        const auto reach=farm.ReachableFrom(npcs[i]->GetPosition());
+        const auto& r=routines[i];
+        std::vector<std::pair<std::string,glm::ivec2>> places{{"home",r.home},{"barn",r.store},{"plaza",r.chat}};
+        if(npcs[i]->GetTraits().IsFarmer()) {
+            for(size_t s=0;s<marketTiles.size();++s) places.push_back({"stall "+std::to_string(s+1),marketTiles[s]});
+            for(size_t s=0;s<tavernSeats.size();++s) {
+                int tx,tz;
+                if(terrain.WorldToTile(tavernSeats[s].spot.x,tavernSeats[s].spot.z,tx,tz)) places.push_back({"seat "+std::to_string(s+1),walkable(tavernSeats[s].spot)});
+            }
+        }
+        for(size_t s=0;s<r.serveTiles.size();++s) places.push_back({"post "+std::to_string(s+1),r.serveTiles[s]});
+        std::string missing;
+        for(const auto& [name,tile]:places)
+            if(npcs[i]->GetTraits().IsFarmer() || name!="barn" && name!="plaza") // keeper and merchant have no barn or plaza spot
+                if(tile.x<0 || !reach[size_t(tile.y)*n+tile.x]) missing+=(missing.empty()?"":", ")+name;
+        if(!missing.empty()) Log(npcs[i]->GetTraits().name+" can't reach: "+missing);
+    }
     const auto start=village.playerStart;
     player.Restore({start.x, farm.GetHeightAt(start.x, start.z), start.z}, {village.playerYaw, 0});
     player.Update(0, farm.GetHeightAt(start.x, start.z));
     Log("Scene ready. F1 opens the editor.");
+    if(const char* f=std::getenv("HH_FAST")) { clock.minutesPerDay=float(std::atof(f)); clock.totalHours=std::atof(std::getenv("HH_HOUR")); } // TEMP
+    if(const char* c=std::getenv("HH_CROPS")) for(auto& n:npcs) { auto t=n->GetTraits(); if(!t.IsKeeper()) { t.numCrops=std::atoi(c); t.money+=std::atoi(std::getenv("HH_MONEY")); n->SetTraits(t); } } // TEMP
+    if(const char* pp=std::getenv("HH_PLAYER")) { float x,z,yaw,pitch; std::sscanf(pp,"%f,%f,%f,%f",&x,&z,&yaw,&pitch); player.Restore({x,farm.GetHeightAt(x,z),z},{yaw,pitch}); purse.crops=std::atoi(std::getenv("HH_PCROPS")); } // TEMP
 }
 // Player and NPCs gently push each other apart (NPCs asleep indoors don't count),
 // then get pushed back out of anything solid.
@@ -360,7 +385,6 @@ static void PlanNPC(Scene& scene, size_t index) {
     }
     DayState day;
     day.hour = scene.clock.HourOfDay();
-    day.hoursSinceWell = npc.hoursSinceWell;
     day.storedCrops = npc.GetStoredCrops();
     day.day = scene.clock.Day();
     day.id = unsigned(index);
@@ -413,6 +437,7 @@ void Scene::Update(float dt, bool updatePlayer) {
         ambientColor = glm::mix(glm::vec3(0.2f, 0.24f, 0.38f), dayAmbientColor, day);
     }
     farm.Update(float(hours));
+    { static int lastHalf=-1; const int half=int(clock.HourOfDay()*2); if(half!=lastHalf) { lastHalf=half; if(const NPC* m=Merchant()) { auto p=m->GetPosition(); std::printf("[GODRIC] %.1f pos(%.1f,%.1f) hidden=%d job=%s last=%s stall=%d@", clock.HourOfDay(), p.x,p.z, m->IsHidden(), m->CurrentJobText().c_str(), m->GetLastJobResult().c_str(), int(MerchantAtStall())); std::fflush(stdout);} } } // TEMP
     messageTimer = std::max(0.0f, messageTimer - dt);
     if (tradeOpen && !(PlayerNearMerchant() && MerchantAtStall())) tradeOpen = false; // walked off, or closing time
     if (messageTimer == 0) interactionMessage.clear();

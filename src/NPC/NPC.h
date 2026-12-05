@@ -146,7 +146,6 @@ class NPC{
         bool Holds(JobType type) const;
         int tavernPayment = 0;         // coins paid at the end of a tavern visit; the scene hands them to the keeper
         float stuckTime = 0.0f;        // real seconds spent pushing against something without moving
-        float hoursSinceWell = 100.0f; // game hours; the planner sends the NPC to the well every 8 h
         const std::string& GetLastJobResult() const { return lastJobResult; }
         float GetMoveSpeed() const { return moveSpeed; }
         void SetMoveSpeed(float speed) { moveSpeed = std::clamp(speed, .1f, 15.0f); }

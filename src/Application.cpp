@@ -1,3 +1,6 @@
+#include <cstdlib> // TEMP
+#include <cstdio> // TEMP
+#include <vector> // TEMP
 #include "Vendor/Window.h"
 #include "Renderer.h"
 #include "scene/Scene.h"
@@ -9,7 +12,7 @@
 #include <algorithm>
 
 int main() {
-    Window window(1440, 900, "Hearth and Harvest");
+    Window window(1440, 900, "Hearth and Harvest", std::getenv("HH_HIDDEN") == nullptr); // TEMP
     if (!window.GetWindow()) return 1;
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -46,6 +49,23 @@ int main() {
             else DrawGameHUD(scene);
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+            { // TEMP capture + fps log
+                static int frames = 0; static float fpsStart = now; ++frames;
+                if (now - fpsStart > 5) { std::printf("[FPS] %.1f@", frames / (now - fpsStart)); std::fflush(stdout); frames = 0; fpsStart = now; }
+                const char* shot = std::getenv("HH_SHOT");
+                if (shot && now > std::atof(std::getenv("HH_SHOT_AT"))) {
+                    std::vector<unsigned char> px(size_t(width) * height * 3);
+                    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                    glReadPixels(0, 0, width, height, GL_BGR, GL_UNSIGNED_BYTE, px.data());
+                    const int row = (width * 3 + 3) & ~3; const unsigned size = 54 + row * height;
+                    unsigned char h[54] = {'B','M'}; auto put = [&](int o, unsigned v) { for (int i = 0; i < 4; ++i) h[o + i] = (v >> (8 * i)) & 255; };
+                    put(2, size); put(10, 54); put(14, 40); put(18, width); put(22, height); h[26] = 1; h[28] = 24;
+                    FILE* f = std::fopen(shot, "wb"); std::fwrite(h, 1, 54, f);
+                    const unsigned char pad[3] = {0, 0, 0};
+                    for (int y = 0; y < height; ++y) { std::fwrite(&px[size_t(y) * width * 3], 1, width * 3, f); std::fwrite(pad, 1, row - width * 3, f); }
+                    std::fclose(f); std::printf("[SHOT]@"); std::fflush(stdout); break;
+                }
+            }
             glfwSwapBuffers(window.GetWindow());
         }
     } // Release scene and viewport resources before destroying the GL context.
