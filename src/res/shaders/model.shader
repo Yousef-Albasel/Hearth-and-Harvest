@@ -83,6 +83,8 @@ out vec4 FragColor;
 
 uniform vec3 color;
 uniform vec3 tint; // per batch color multiplier (1 = as authored)
+uniform float glow;      // per batch: light props (lanterns) only, 0 for everything else
+uniform float nightGlow; // 0 by day .. 1 at night
 uniform bool hasTexture;
 uniform sampler2D textureSampler;
 uniform vec3 lightDirection; // towards the sun; follows the game clock
@@ -126,6 +128,32 @@ vec3 ApplyFog(vec3 color, vec3 worldPos) {
     return mix(color, fogColor, 1.0 - exp(-d * d));
 }
 
+// ---- Lanterns at night (same block in terrain, grass, flower, model and water shaders) ----
+const int MAX_POINT_LIGHTS = 16;
+uniform int pointLightCount;
+uniform vec4 pointLightPos[MAX_POINT_LIGHTS];   // xyz position, w radius
+uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // rgb color (already scaled for the night), w flicker phase
+uniform float lightTime;
+// Warm light reaching this surface from nearby lanterns: a wide, soft pool fading to zero at each radius,
+// wrapped a little around the surface, with a gentle flame flicker. No shadows.
+vec3 PointLights(vec3 worldPos, vec3 normal) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < pointLightCount; ++i) {
+        vec3 d = pointLightPos[i].xyz - worldPos;
+        float dist = length(d);
+        float radius = pointLightPos[i].w;
+        if (dist >= radius) continue;
+        // Soft window: broad and gentle near the lantern, easing smoothly to zero at the radius.
+        float x = dist / radius;
+        float falloff = (1.0 - x * x) * (1.0 - x * x);
+        float facing = max(dot(normal, d / max(dist, 0.001)) * 0.7 + 0.3, 0.0);
+        float phase = pointLightColor[i].w;
+        float flicker = 1.0 + 0.07 * sin(lightTime * 8.0 + phase) + 0.04 * sin(lightTime * 21.0 + phase * 2.7);
+        sum += pointLightColor[i].rgb * falloff * facing * flicker;
+    }
+    return sum;
+}
+
 void main()
 {
     vec3 lightDir = normalize(lightDirection);
@@ -156,7 +184,10 @@ void main()
     
     float shadow = SunShadow(fragPos, norm, lightDir);
     vec3 ambient = baseColor * HemisphereAmbient(norm);
-    vec3 result = ambient + baseColor * diffuse * 0.65 * lightColor * shadow;
+    vec3 result = ambient + baseColor * diffuse * 0.65 * lightColor * shadow + baseColor * PointLights(fragPos, norm);
+    // Lantern glass shines at night: the light prop's pale parts glow warm (glow > 0 only for light props).
+    float pale = smoothstep(0.55, 0.85, dot(baseColor, vec3(0.3, 0.5, 0.2)));
+    result += glow * nightGlow * (baseColor * 0.15 + vec3(1.0, 0.72, 0.42) * 0.9 * pale);
     
     vec3 viewDir = normalize(viewPos - fragPos);
     float rim = 1.0 - max(dot(viewDir, norm), 0.0);

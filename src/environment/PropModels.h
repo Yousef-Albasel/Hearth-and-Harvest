@@ -25,6 +25,7 @@ public:
         const vendor::Model* model = nullptr;
         float sway = 0, minY = 0, invHeight = 1;
         glm::vec3 tint{1};  // multiplies the model's colors (crops: greener young corn, brown withered)
+        float glow = 0;     // light props (lanterns): how brightly their warm parts shine at night
         std::vector<glm::mat4> transforms;
     };
     std::vector<Batch> BuildBatches(const std::vector<world::Prop>& props);
@@ -34,7 +35,8 @@ public:
     void Render(Shader& shader, const std::vector<Batch>& batches, glm::vec3 cullCenter = glm::vec3(0), float cullRadius = 0,
         bool tint = true);
     void SetSway(const std::string& model, float sway) { swayByModel[model] = sway; }
+    void SetGlow(const std::string& model, float glow) { glowByModel[model] = glow; }
 private:
-    std::map<std::string, float> swayByModel;
+    std::map<std::string, float> swayByModel, glowByModel;
     std::map<std::string, std::unique_ptr<vendor::Model>> models;
 };

@@ -107,6 +107,32 @@ vec3 ApplyFog(vec3 color, vec3 worldPos) {
     return mix(color, fogColor, 1.0 - exp(-d * d));
 }
 
+// ---- Lanterns at night (same block in terrain, grass, flower, model and water shaders) ----
+const int MAX_POINT_LIGHTS = 16;
+uniform int pointLightCount;
+uniform vec4 pointLightPos[MAX_POINT_LIGHTS];   // xyz position, w radius
+uniform vec4 pointLightColor[MAX_POINT_LIGHTS]; // rgb color (already scaled for the night), w flicker phase
+uniform float lightTime;
+// Warm light reaching this surface from nearby lanterns: a wide, soft pool fading to zero at each radius,
+// wrapped a little around the surface, with a gentle flame flicker. No shadows.
+vec3 PointLights(vec3 worldPos, vec3 normal) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < pointLightCount; ++i) {
+        vec3 d = pointLightPos[i].xyz - worldPos;
+        float dist = length(d);
+        float radius = pointLightPos[i].w;
+        if (dist >= radius) continue;
+        // Soft window: broad and gentle near the lantern, easing smoothly to zero at the radius.
+        float x = dist / radius;
+        float falloff = (1.0 - x * x) * (1.0 - x * x);
+        float facing = max(dot(normal, d / max(dist, 0.001)) * 0.7 + 0.3, 0.0);
+        float phase = pointLightColor[i].w;
+        float flicker = 1.0 + 0.07 * sin(lightTime * 8.0 + phase) + 0.04 * sin(lightTime * 21.0 + phase * 2.7);
+        sum += pointLightColor[i].rgb * falloff * facing * flicker;
+    }
+    return sum;
+}
+
 void main() {
     vec4 texel = hasTexture ? texture(textureSampler, fragTexCoord) : vec4(1.0);
     // Cut out transparent petal cards; no order-dependent alpha blending is needed.
@@ -119,6 +145,6 @@ void main() {
     // GLB material factors are linear; embedded base-color images are sRGB.
     vec3 albedo = color * pow(texel.rgb, vec3(2.2));
     float shadow = SunShadow(fragPos, vec3(0.0, 1.0, 0.0), normalize(lightDirection));
-    vec3 lit = albedo * (HemisphereAmbient(normal) + lightColor * (0.15 + diffuse * 0.65) * shadow);
+    vec3 lit = albedo * (HemisphereAmbient(normal) + lightColor * (0.15 + diffuse * 0.65) * shadow + PointLights(fragPos, normal));
     FragColor = vec4(ApplyFog(pow(max(lit, vec3(0.0)), vec3(1.0 / 2.2)), fragPos), 1.0);
 }

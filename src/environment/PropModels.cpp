@@ -56,6 +56,8 @@ std::vector<PropModels::Batch> PropModels::BuildBatches(const std::vector<world:
             batch.model = model;
             const auto sway = swayByModel.find(prop.model);
             batch.sway = sway != swayByModel.end() ? sway->second : 0;
+            const auto glow = glowByModel.find(prop.model);
+            batch.glow = glow != glowByModel.end() ? glow->second : 0;
             const auto lo = model->GetModelMin(), hi = model->GetModelMax();
             batch.minY = lo.y;
             batch.invHeight = 1.0f / std::max(hi.y - lo.y, 1e-4f);
@@ -84,10 +86,10 @@ void PropModels::Render(Shader& shader, const std::vector<Batch>& batches, glm::
         shader.SetUniform1f("sway", batch.sway);
         shader.SetUniform1f("swayMinY", batch.minY);
         shader.SetUniform1f("swayInvHeight", batch.invHeight);
-        if (tint) shader.SetUniform3v("tint", batch.tint);
+        if (tint) { shader.SetUniform3v("tint", batch.tint); shader.SetUniform1f("glow", batch.glow); }
         batch.model->RenderMany(shader, *transforms);
     }
     shader.SetUniform1f("sway", 0);
-    if (tint) shader.SetUniform3v("tint", glm::vec3(1));
+    if (tint) { shader.SetUniform3v("tint", glm::vec3(1)); shader.SetUniform1f("glow", 0); }
     glEnable(GL_CULL_FACE);
 }

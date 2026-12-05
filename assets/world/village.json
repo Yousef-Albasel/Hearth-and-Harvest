@@ -26,7 +26,12 @@
       { "model": "tree_a", "at": [9.5, -9.5], "yawDeg": 200 },
       { "model": "tree_b", "at": [-9.5, -9.5], "yawDeg": 120 },
       { "model": "bush_flowers", "at": [8, 8.5] },
-      { "model": "bush_flowers", "at": [-8, -8.5] }
+      { "model": "bush_flowers", "at": [-8, -8.5] },
+      { "model": "lantern", "at": [-6.4, -6.4] },
+      { "model": "lantern", "at": [6.4, -6.4] },
+      { "model": "lantern", "at": [-6.4, 6.4] },
+      { "model": "lantern", "at": [6.4, 6.4] },
+      { "model": "lantern", "at": [-1.9, -0.7] }
     ],
     "labels": [
       { "name": "Market", "at": [0, -4.5] },
@@ -60,7 +65,13 @@
     { "model": "logs", "path": "west", "along": 9, "lateral": -3.6, "label": "Woodpile" },
     { "model": "wood", "path": "west", "along": 10.6, "lateral": -3.4 },
     { "model": "stump", "path": "west", "along": 11.8, "lateral": -4.2 },
-    { "model": "stump", "path": "west", "along": 8, "lateral": -5.2 }
+    { "model": "stump", "path": "west", "along": 8, "lateral": -5.2 },
+    { "model": "lantern", "path": "north", "along": 9.5, "lateral": -2.3 },
+    { "model": "lantern", "path": "south", "along": 9.5, "lateral": -2.3 },
+    { "model": "lantern", "path": "north", "along": 20, "lateral": -2.3 },
+    { "model": "lantern", "path": "south", "along": 20, "lateral": -2.3 },
+    { "model": "lantern", "path": "west", "along": 20, "lateral": -2.3 },
+    { "model": "lantern", "path": "east", "along": 26, "lateral": -2.3 }
   ],
   "scatter": [
     {"name": "orchard", "zone": {"rect": {"at": [-19, -19], "half": [5, 5]}}, "spacing": 3.5, "jitter": 0.1, "seed": 31, "models": ["fruit_tree"], "scale": [0.9, 1.1], "buildingClearance": 1.5, "reserve": true},
@@ -89,7 +100,8 @@
     "decor": [
       { "model": "barrel", "along": 3.6, "lateral": 3.6 },
       { "model": "crate", "along": 3.6, "lateral": 4.6 },
-      { "model": "hay", "along": -5.6, "lateral": 13 }
+      { "model": "hay", "along": -5.6, "lateral": 13 },
+      { "model": "lantern", "along": -3.2, "lateral": 2.4 }
     ]
   },
   "player": { "path": "south", "along": 9 },
@@ -114,7 +126,8 @@
     "barrel_table": { "path": "buildings/quaternius/barrel.glb", "height": 1.0, "blocks": "circle" },
     "stool": { "path": "buildings/kenney/stall-stool.glb", "height": 0.5 },
     "bench": { "path": "buildings/kenney/stall-bench.glb", "height": 0.5, "blocks": "circle" },
-    "lantern": { "path": "buildings/kenney/lantern.glb", "height": 2.2, "blocks": "circle" },
+    "lantern": { "path": "buildings/kenney/lantern.glb", "height": 2.2, "blocks": "circle",
+      "light": { "color": [1.0, 0.68, 0.36], "radius": 16, "intensity": 0.9, "offset": [0, 1.9, 0], "glow": 0.75 } },
     "cart": { "path": "buildings/kenney/cart.glb", "height": 1.4, "blocks": "footprint" },
     "tree_a": { "path": "nature/quaternius/tree_a.glb", "height": 10, "blocks": "trunk", "sway": 1.0 },
     "tree_b": { "path": "nature/quaternius/tree_b.glb", "height": 9, "blocks": "trunk", "sway": 1.0 },

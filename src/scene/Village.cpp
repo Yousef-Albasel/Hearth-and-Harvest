@@ -61,6 +61,19 @@ std::map<std::string, PropCatalogEntry> ReadCatalog(const Json& j) {
         PropCatalogEntry entry{name, m.at("path").get<std::string>(), m.value("width", 0.0f), m.value("height", 0.0f),
             m.value("blocks", std::string()), std::clamp(m.value("sway", 0.0f), 0.0f, 2.0f)};
         if (!world::ValidPropModel(entry.model)) throw std::runtime_error("Invalid model path for " + name);
+        if (m.contains("light")) {
+            const auto& l = m.at("light");
+            const auto vec = [&](const char* key, glm::vec3 fallback) {
+                if (!l.contains(key)) return fallback;
+                const auto& a = l.at(key);
+                return glm::vec3(a.at(0).get<float>(), a.at(1).get<float>(), a.at(2).get<float>());
+            };
+            entry.light.color = glm::clamp(vec("color", entry.light.color), 0.0f, 1.0f);
+            entry.light.radius = std::clamp(l.value("radius", 8.0f), 0.0f, 40.0f);
+            entry.light.intensity = std::clamp(l.value("intensity", 1.0f), 0.0f, 10.0f);
+            entry.light.offset = vec("offset", entry.light.offset);
+            entry.light.glow = std::clamp(l.value("glow", 1.0f), 0.0f, 5.0f);
+        }
         catalog[name] = entry;
     }
     return catalog;

@@ -3,6 +3,7 @@
 #include "render/Lighting.h"
 #include "environment/CropVisuals.h"
 #include <algorithm>
+#include <cmath>
 
 void Renderer::Init() {
     modelShader = std::make_unique<Shader>("../src/res/shaders/model.shader");
@@ -13,6 +14,44 @@ void Renderer::Init() {
 }
 glm::mat4 Renderer::Projection(int width, int height) const {
     return glm::perspective(glm::radians(45.0f), float(std::max(1, width)) / std::max(1, height), 0.1f, 1000.0f);
+}
+// Lights of every prop whose catalog model has a "light" (lanterns), at the flame's height.
+void Renderer::CollectLanterns(const Scene& scene) {
+    lanterns.clear();
+    for (const auto& prop : scene.props) {
+        const auto entry = std::find_if(scene.propCatalog.begin(), scene.propCatalog.end(),
+            [&](const auto& e) { return e.model == prop.model; });
+        if (entry == scene.propCatalog.end() || entry->light.radius <= 0) continue;
+        const auto& l = entry->light;
+        const float c = std::cos(prop.yaw), s = std::sin(prop.yaw);
+        const glm::vec3 offset{l.offset.x * c + l.offset.z * s, l.offset.y, -l.offset.x * s + l.offset.z * c};
+        const float phase = std::fmod(prop.position.x * 12.9898f + prop.position.z * 78.233f, 6.2832f);
+        lanterns.push_back({prop.position + offset, l.color * l.intensity, l.radius, phase});
+    }
+}
+// At night, the lanterns nearest the camera (up to the shader's limit) light the scene.
+void Renderer::PickLanterns(const Scene& scene, glm::vec3 cameraPos) {
+    auto& lighting = render::CurrentLighting();
+    lighting.time = scene.time;
+    const float night = scene.graphics.lanterns ? scene.NightLights() : 0.0f;
+    lighting.glow = night * scene.graphics.lanternIntensity;
+    lighting.pointLightCount = 0;
+    if (lighting.glow <= .001f) return;
+    std::vector<std::pair<float, const Lantern*>> near;
+    for (const auto& l : lanterns) {
+        const glm::vec3 d = l.position - cameraPos;
+        const float reach = 140.0f + l.radius;
+        if (glm::dot(d, d) < reach * reach) near.push_back({glm::dot(d, d), &l});
+    }
+    const size_t count = std::min<size_t>(near.size(), render::Lighting::MaxPointLights);
+    std::partial_sort(near.begin(), near.begin() + count, near.end(),
+        [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < count; ++i) {
+        const auto& l = *near[i].second;
+        lighting.pointLightPos[i] = glm::vec4(l.position, l.radius);
+        lighting.pointLightColor[i] = glm::vec4(l.color * lighting.glow, l.phase);
+    }
+    lighting.pointLightCount = int(count);
 }
 // Depth from the sun into the shadow map: terrain (hills), props, trees and villagers cast shadows.
 void Renderer::RenderShadows(Scene& scene, Camera& camera, glm::vec3 sun) {
@@ -62,11 +101,13 @@ void Renderer::Render(Scene& scene, Camera& camera, int w, int h, bool toViewpor
     if (batchedRevision != scene.propsRevision || !batchesBuilt) {
         propBatches = scene.propModels.BuildBatches(scene.props);
         batchedRevision = scene.propsRevision; batchesBuilt = true;
+        CollectLanterns(scene);
     }
     if (cropRevision != scene.farm.CropRevision()) { // crops planted, grown, withered or cleared
         cropBatches = BuildCropBatches(scene.farm, scene.propModels);
         cropRevision = scene.farm.CropRevision();
     }
+    PickLanterns(scene, camera.getCameraPos());
     RenderShadows(scene, camera, sunDir);
     glActiveTexture(GL_TEXTURE0 + render::ShadowTextureUnit);
     glBindTexture(GL_TEXTURE_2D, lighting.shadows ? shadowMap.Texture() : 0);
@@ -93,6 +134,8 @@ void Renderer::Render(Scene& scene, Camera& camera, int w, int h, bool toViewpor
     render::ApplyLighting(*modelShader);
     modelShader->SetUniform1f("windTime", scene.time);
     modelShader->SetUniform3v("tint", glm::vec3(1));
+    modelShader->SetUniform1f("glow", 0);
+    modelShader->SetUniform1f("nightGlow", lighting.glow);
     scene.propModels.Render(*modelShader, propBatches); // leaves sway at 0 and tint at 1 for the villagers
     scene.propModels.Render(*modelShader, cropBatches);
     for (auto& npc : scene.npcs) npc->Render(*modelShader, view, projection);

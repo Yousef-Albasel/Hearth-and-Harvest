@@ -17,6 +17,14 @@ struct PropCatalogEntry {
     std::string blocks;          // "footprint" (buildings, fences), "trunk" (trees), "circle" (barrels, rocks:
                                  // collide but block no tile) or "" (walk-through decor)
     float sway = 0;              // wind bend, 0 rigid .. 1 a tree in the wind
+    // Night light ("light" in village.json): lanterns light their surroundings after dusk.
+    struct Light {
+        glm::vec3 color{1, .7f, .4f};
+        float radius = 0;            // world units; 0 = gives no light
+        float intensity = 1;
+        glm::vec3 offset{0};         // from the model's base, in world units (the flame's height)
+        float glow = 1;              // how brightly the model's own light-colored parts shine
+    } light;
 };
 
 struct Farmstead {

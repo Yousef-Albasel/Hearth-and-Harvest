@@ -104,6 +104,13 @@ void RegisterSceneInspectors(std::vector<EditorObject>& objects) {
             ImGui::SliderFloat("Fog density", &g.fogDensity, 0, .03f, "%.4f");
             ImGui::TextDisabled("Shadows switch off while the sun is below the horizon.");
         }
+        if (Section("Night lights")) {
+            auto& g = c.scene.graphics;
+            ImGui::Checkbox("Lanterns light up at night", &g.lanterns);
+            ImGui::SliderFloat("Lantern intensity", &g.lanternIntensity, 0, 3, "%.2f");
+            ImGui::Text("Night: %.0f%% (on 18:00-19:00, off 05:45-06:30)", c.scene.NightLights() * 100);
+            ImGui::TextDisabled("Lights come from models with \"light\" in village.json; the 16 nearest are used.");
+        }
         ImGui::TextWrapped("Select a child to inspect it. Scene > Save World preserves world changes.");
         if (Section("Editor camera")) {
             auto position = c.state.camera.getCameraPos();

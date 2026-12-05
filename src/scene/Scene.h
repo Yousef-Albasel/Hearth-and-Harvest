@@ -86,7 +86,11 @@ public:
         int shadowResolution = 2048;  // texels per side
         float shadowDistance = 100;   // world units covered around the camera
         float fogDensity = .006f;     // aerial perspective toward the horizon color; 0 = off
+        bool lanterns = true;         // lanterns light up at night
+        float lanternIntensity = 1;   // scales every lantern
     } graphics;
+    // 0 by day .. 1 at night: lanterns fade on 18:00-19:00 and off 05:45-06:30.
+    float NightLights() const;
     GameClock clock; // world time of day; drives crop growth
     float time = 0, messageTimer = 0; // time: real seconds (cloud/wind animation)
     std::string interactionMessage;

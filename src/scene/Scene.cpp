@@ -214,7 +214,10 @@ void Scene::Init() {
     SpawnVillagers(*this);
     const std::filesystem::path villageFile="../assets/world/village.json";
     propCatalog=LoadPropCatalog(villageFile);
-    for(const auto& entry:propCatalog) propModels.SetSway(entry.model,entry.sway);
+    for(const auto& entry:propCatalog) {
+        propModels.SetSway(entry.model,entry.sway);
+        if(entry.light.radius>0) propModels.SetGlow(entry.model,entry.light.glow);
+    }
     VillageLayout village;
     try {
         std::vector<std::string> names;
@@ -418,6 +421,11 @@ void Scene::Update(float dt, bool updatePlayer) {
         if (!holder || !holder->Holds(JobType::VisitTavern)) owner.clear();
     }
     SeparateWalkersPass(*this, updatePlayer);
+}
+float Scene::NightLights() const {
+    const float h=clock.HourOfDay();
+    const auto ramp=[](float a,float b,float x) { const float t=std::clamp((x-a)/(b-a),0.0f,1.0f); return t*t*(3-2*t); };
+    return h>=12 ? ramp(18.0f,19.0f,h) : 1.0f-ramp(5.75f,6.5f,h);
 }
 void Scene::StopNPCs() {
     for (auto& npc : npcs) npc->ClearJobs();

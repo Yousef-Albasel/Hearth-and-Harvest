@@ -1,5 +1,6 @@
 #pragma once
 #include "Vendor/Shader.h"
+#include <GL/glew.h>
 #include <glm/glm.hpp>
 
 // Frame-wide lighting shared by every lit shader (terrain, grass, crops, flowers, props, NPCs,
@@ -12,6 +13,13 @@ struct Lighting {
     float fogDensity = 0;           // 0 disables fog
     glm::mat4 lightSpace{1};        // world -> sun shadow map clip space
     bool shadows = false;           // the shadow map holds this frame's sun depth
+    // Lanterns at night: the nearest lit lanterns to the camera (no shadows).
+    static constexpr int MaxPointLights = 16;
+    int pointLightCount = 0;
+    glm::vec4 pointLightPos[MaxPointLights];   // xyz position, w radius
+    glm::vec4 pointLightColor[MaxPointLights]; // rgb color x intensity x night, w flicker phase
+    float time = 0;                 // seconds, for flame flicker
+    float glow = 0;                 // 0 by day .. 1 at night: lantern meshes shine (model shader)
 };
 
 inline Lighting& CurrentLighting() { static Lighting lighting; return lighting; }
@@ -30,5 +38,14 @@ inline void ApplyLighting(Shader& shader) {
     shader.SetUniformMat4f("lightSpace", l.lightSpace);
     shader.SetUniform1i("shadowsOn", l.shadows ? 1 : 0);
     shader.SetUniform1i("shadowMap", ShadowTextureUnit);
+    // Arrays go straight to GL: every lit shader declares them, and missing ones are simply skipped.
+    shader.Bind();
+    const unsigned id = shader.GetID();
+    glUniform1i(glGetUniformLocation(id, "pointLightCount"), l.pointLightCount);
+    glUniform1f(glGetUniformLocation(id, "lightTime"), l.time);
+    if (l.pointLightCount > 0) {
+        glUniform4fv(glGetUniformLocation(id, "pointLightPos"), l.pointLightCount, &l.pointLightPos[0].x);
+        glUniform4fv(glGetUniformLocation(id, "pointLightColor"), l.pointLightCount, &l.pointLightColor[0].x);
+    }
 }
 }
