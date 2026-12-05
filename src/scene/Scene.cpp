@@ -7,8 +7,6 @@
 #include "persistence/ScenePersistence.h"
 #include "persistence/WorldStore.h"
 #include <random>
-#include <cstdlib>
-#include <cstdio>
 #include "NPC/JobPlanner.h"
 
 world::WorldSnapshot Scene::CaptureWorld() const { return world::ScenePersistence::Capture(*this); }
@@ -333,9 +331,6 @@ void Scene::Init() {
     player.Restore({start.x, farm.GetHeightAt(start.x, start.z), start.z}, {village.playerYaw, 0});
     player.Update(0, farm.GetHeightAt(start.x, start.z));
     Log("Scene ready. F1 opens the editor.");
-    if(const char* f=std::getenv("HH_FAST")) { clock.minutesPerDay=float(std::atof(f)); clock.totalHours=std::atof(std::getenv("HH_HOUR")); } // TEMP
-    if(const char* c=std::getenv("HH_CROPS")) for(auto& n:npcs) { auto t=n->GetTraits(); if(!t.IsKeeper()) { t.numCrops=std::atoi(c); t.money+=std::atoi(std::getenv("HH_MONEY")); n->SetTraits(t); } } // TEMP
-    if(const char* pp=std::getenv("HH_PLAYER")) { float x,z,yaw,pitch; std::sscanf(pp,"%f,%f,%f,%f",&x,&z,&yaw,&pitch); player.Restore({x,farm.GetHeightAt(x,z),z},{yaw,pitch}); purse.crops=std::atoi(std::getenv("HH_PCROPS")); } // TEMP
 }
 // Player and NPCs gently push each other apart (NPCs asleep indoors don't count),
 // then get pushed back out of anything solid.
@@ -437,7 +432,6 @@ void Scene::Update(float dt, bool updatePlayer) {
         ambientColor = glm::mix(glm::vec3(0.2f, 0.24f, 0.38f), dayAmbientColor, day);
     }
     farm.Update(float(hours));
-    { static int lastHalf=-1; const int half=int(clock.HourOfDay()*2); if(half!=lastHalf) { lastHalf=half; if(const NPC* m=Merchant()) { auto p=m->GetPosition(); std::printf("[GODRIC] %.1f pos(%.1f,%.1f) hidden=%d job=%s last=%s stall=%d@", clock.HourOfDay(), p.x,p.z, m->IsHidden(), m->CurrentJobText().c_str(), m->GetLastJobResult().c_str(), int(MerchantAtStall())); std::fflush(stdout);} } } // TEMP
     messageTimer = std::max(0.0f, messageTimer - dt);
     if (tradeOpen && !(PlayerNearMerchant() && MerchantAtStall())) tradeOpen = false; // walked off, or closing time
     if (messageTimer == 0) interactionMessage.clear();
