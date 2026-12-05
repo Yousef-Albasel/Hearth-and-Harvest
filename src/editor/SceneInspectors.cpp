@@ -1,10 +1,34 @@
 #include "Panels.h"
 #include "EditorWidgets.h"
+#include "MapTools.h"
 #include <algorithm>
 using namespace EditorWidgets;
 
 static void DrawNPC(EditorContext& c) {
-    auto& npc = c.scene.npc;
+    if (ImGui::BeginCombo("Villager", c.scene.ActiveNPC().GetTraits().name.c_str())) {
+        for (int i = 0; i < int(c.scene.npcs.size()); ++i) {
+            ImGui::PushID(i);
+            if (ImGui::Selectable(c.scene.npcs[i]->GetTraits().name.c_str(), i == c.scene.selectedNPC)) c.scene.selectedNPC = i;
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    auto& npc = c.scene.ActiveNPC();
+    if (Section("Persona")) {
+        const auto& traits = npc.GetTraits();
+        ImGui::Text("%s  (%s)",traits.name.c_str(),npc.GetId().c_str());
+        ImGui::TextWrapped("%s",traits.persona.c_str());
+        ImGui::Text("Money: %d coins   Seeds: %d",traits.money,traits.seeds);
+        ImGui::Text("Crops: %d carried, %d in the barn",traits.numCrops,npc.GetStoredCrops());
+        if(traits.IsKeeper()) ImGui::Text("Role: tavern keeper (no farm)");
+        else {
+            ImGui::Text("Farm: tiles (%d, %d), %d x %d",traits.farm.x,traits.farm.z,traits.farm.width,traits.farm.height);
+            const char* choices[]={"plaza","tavern","home"};
+            const int index=int(std::find_if(c.scene.npcs.begin(),c.scene.npcs.end(),[&](const auto& n) { return n.get()==&npc; })-c.scene.npcs.begin());
+            ImGui::Text("Evening: likes the %s; tonight the %s",traits.leisure.c_str(),
+                choices[int(EveningChoice(traits,c.scene.clock.Day(),unsigned(index)))]);
+        }
+    }
     if (Section("Transform")) {
         auto position = npc.GetPosition();
         float yaw = glm::degrees(npc.GetRotation()), scale = npc.GetScale();
@@ -23,29 +47,23 @@ static void DrawNPC(EditorContext& c) {
         for (int i = 0; i < static_cast<int>(ModelType::COUNT); ++i) names[i] = GetModelTypeName(static_cast<ModelType>(i));
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##model", &type, names, static_cast<int>(ModelType::COUNT))) c.scene.LoadNPCModel(static_cast<ModelType>(type));
-        bool model = npc.IsUsingModel();
-        if (ImGui::Checkbox("Render imported model", &model)) npc.SetUseModel(model);
         ImGui::Text("Bones: %d", npc.GetModel() ? npc.GetModel()->GetBoneCount() : 0);
     }
-    if (Section("Behavior")) {
+    if (Section("Jobs")) {
         const char* states[] = {"Idle", "Walking", "Running", "Using tool", "Jumping"};
-        ImGui::Text("State: %s", states[static_cast<int>(npc.GetCurrentState())]);
-        Vector3("Target", c.scene.npcTarget);
-        ImGui::SliderFloat("Speed", &c.scene.npcSpeed, .1f, 15);
-        static int tx = 14, tz = 14;
-        auto& terrain = c.scene.farm.GetTerrain();
-        ImGui::SliderInt("Tile X", &tx, 0, terrain.GetNumTiles() - 1);
-        ImGui::SliderInt("Tile Z", &tz, 0, terrain.GetNumTiles() - 1);
-        if (ImGui::Button("Target this tile")) {
-            c.scene.npcTarget = {-terrain.GetHalfSize() + (tx + .5f) * terrain.GetTileSize(),
-                npc.GetGroundOffset(), -terrain.GetHalfSize() + (tz + .5f) * terrain.GetTileSize()};
+        ImGui::Text("Now: %s", npc.CurrentJobText().c_str());
+        ImGui::Text("State: %s   Stored at barn: %d", states[static_cast<int>(npc.GetCurrentState())], npc.GetStoredCrops());
+        float speed = npc.GetMoveSpeed();
+        if (ImGui::SliderFloat("Speed", &speed, .1f, 15)) npc.SetMoveSpeed(speed);
+        if (npc.GetJobs().empty()) ImGui::TextDisabled("No queued jobs");
+        for (const auto& job : npc.GetJobs()) {
+            if (IsActivity(job.type) && job.endHour >= 0) ImGui::BulletText("%s until %02d:00 at tile (%d, %d)", JobName(job.type), int(job.endHour), job.x, job.z);
+            else if (IsActivity(job.type)) ImGui::BulletText("%s (%.1f h) at tile (%d, %d)", JobName(job.type), job.hours, job.x, job.z);
+            else ImGui::BulletText("%s tile (%d, %d)", JobName(job.type), job.x, job.z);
         }
-        if (ImGui::Button("Move")) c.scene.SetNPCAction(NPCAction::Wander);
-        ImGui::SameLine(); if (ImGui::Button("Plant")) c.scene.SetNPCAction(NPCAction::Plant);
-        ImGui::SameLine(); if (ImGui::Button("Water")) c.scene.SetNPCAction(NPCAction::Water);
-        if (ImGui::Button("Harvest")) c.scene.SetNPCAction(NPCAction::Harvest);
-        ImGui::SameLine(); if (ImGui::Button("Stop / Idle")) c.scene.SetNPCAction(NPCAction::None);
-        if (!c.state.running) ImGui::TextWrapped("Simulation paused. Resume or Step to run behavior.");
+        if (!npc.GetLastJobResult().empty()) ImGui::TextWrapped("Last: %s", npc.GetLastJobResult().c_str());
+        if (ImGui::Button("Clear jobs")) npc.ClearJobs();
+        if (!c.state.running) ImGui::TextWrapped("Simulation paused. Resume or Step to run jobs.");
     }
     if (Section("Physics")) {
         const auto& p = npc.GetPhysics();
@@ -54,9 +72,39 @@ static void DrawNPC(EditorContext& c) {
     }
 }
 void RegisterSceneInspectors(std::vector<EditorObject>& objects) {
+    objects.push_back({SceneObject::Map, "Map labels & navigation", DrawMapInspector});
     objects.push_back({SceneObject::World, "World", [](EditorContext& c) {
         ImGui::Text("Simulation time: %.1f s", c.scene.time);
-        ImGui::TextWrapped("Select a child to inspect it. Changes apply to this session.");
+        if (Section("Game clock")) {
+            auto& clock = c.scene.clock;
+            ImGui::Text("%s", clock.Label().c_str());
+            ImGui::SliderFloat("Real minutes per day", &clock.minutesPerDay, 1, 120);
+            ImGui::Checkbox("Pause clock", &clock.paused);
+            float hour = clock.HourOfDay();
+            if (ImGui::SliderFloat("Hour of day", &hour, 0, 23.99f, "%.2f")) clock.SetHourOfDay(hour);
+        }
+        if (Section("Market and tavern")) {
+            const auto& e = c.scene.economy;
+            ImGui::Text("Seeds %d coins, crops sell for %d, a drink costs %d", e.seedPrice, e.cropPrice, e.drinkPrice);
+            ImGui::Text("Market open %02d:00-%02d:00, tavern %02d:00-%02d:00", int(e.marketOpen), int(e.marketClose), int(e.tavernOpen), int(e.tavernClose));
+            ImGui::Text("Farmers sell at %d crops, or any after %02d:00", e.sellWhenHolding, int(e.sellAfterHour));
+            int taken = 0;
+            for (const auto& owner : c.scene.seatOwners) taken += !owner.empty();
+            ImGui::Text("Tavern seats: %d of %d taken", taken, int(c.scene.seatOwners.size()));
+            ImGui::Text("Player: %d coins, %d seeds, %d crops", c.scene.purse.money, c.scene.purse.seeds, c.scene.purse.crops);
+            ImGui::TextDisabled("Prices: assets/world/market.json (read at start).");
+        }
+        if (Section("Shadows and atmosphere")) {
+            auto& g = c.scene.graphics;
+            ImGui::Checkbox("Sun shadows", &g.shadows);
+            const int sizes[] = {1024, 2048, 4096};
+            int pick = g.shadowResolution >= 4096 ? 2 : g.shadowResolution >= 2048 ? 1 : 0;
+            if (ImGui::Combo("Shadow resolution", &pick, "1024\0" "2048\0" "4096\0")) g.shadowResolution = sizes[pick];
+            ImGui::SliderFloat("Shadow distance", &g.shadowDistance, 30, 250, "%.0f m");
+            ImGui::SliderFloat("Fog density", &g.fogDensity, 0, .03f, "%.4f");
+            ImGui::TextDisabled("Shadows switch off while the sun is below the horizon.");
+        }
+        ImGui::TextWrapped("Select a child to inspect it. Scene > Save World preserves world changes.");
         if (Section("Editor camera")) {
             auto position = c.state.camera.getCameraPos();
             if (Vector3("Position", position)) c.state.camera.setCameraPos(position);
@@ -71,9 +119,16 @@ void RegisterSceneInspectors(std::vector<EditorObject>& objects) {
     }});
     objects.push_back({SceneObject::Sky, "Sky", [](EditorContext& c) {
         if (Section("Lighting")) {
-            Vector3("Sun direction", c.scene.sunDirection, .01f);
-            ImGui::ColorEdit3("Sun color", &c.scene.sunColor.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
-            ImGui::ColorEdit3("Ambient", &c.scene.ambientColor.x);
+            if (!c.scene.clock.paused) {
+                // The running clock moves the sun; edit the full-daylight colors instead.
+                ImGui::TextWrapped("The game clock drives the sun. Pause it in World to set the sun by hand.");
+                ImGui::ColorEdit3("Daylight sun color", &c.scene.daySunColor.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
+                ImGui::ColorEdit3("Daylight ambient", &c.scene.dayAmbientColor.x);
+            } else {
+                Vector3("Sun direction", c.scene.sunDirection, .01f);
+                ImGui::ColorEdit3("Sun color", &c.scene.sunColor.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
+                ImGui::ColorEdit3("Ambient", &c.scene.ambientColor.x);
+            }
         }
     }});
     objects.push_back({SceneObject::Terrain, "Terrain", [](EditorContext& c) {
@@ -83,12 +138,23 @@ void RegisterSceneInspectors(std::vector<EditorObject>& objects) {
         ImGui::Text("World size: %.1f m", t.GetWorldSize());
     }});
     objects.push_back({SceneObject::Farm, "Farm", [](EditorContext& c) {
+        if(Section("Paint farmland")) {
+            bool editing=c.state.tileBrush!=TileBrush::Off;
+            if(ImGui::Checkbox("Edit with mouse",&editing)) c.state.tileBrush=editing ? TileBrush::Add : TileBrush::Off;
+            if(ImGui::RadioButton("Add farmland",c.state.tileBrush==TileBrush::Add)) c.state.tileBrush=TileBrush::Add;
+            ImGui::SameLine();
+            if(ImGui::RadioButton("Erase",c.state.tileBrush==TileBrush::Erase)) c.state.tileBrush=TileBrush::Erase;
+            ImGui::TextWrapped("Click or drag on the ground in Scene View. Green adds soil; red erases soil and crops. Shift temporarily erases.");
+            ImGui::TextWrapped("Save using Scene > Save World. Load restores painted tiles and crop progress.");
+            ImGui::Separator();
+        }
         const auto p = c.scene.player.GetPosition();
         ImGui::Text("Player on plot: %s", c.scene.farm.IsOnFarmPlot(p.x, p.z) ? "Yes" : "No");
         ImGui::TextWrapped("%s", c.scene.farm.GetTileStatusText(p.x, p.z).c_str());
         ImGui::TextWrapped("In first person, stand on a plot and press E to plant, water or harvest.");
     }});
-    objects.push_back({SceneObject::NPC, "NPC_01", DrawNPC});
+    objects.push_back({SceneObject::NPC, "Villager", DrawNPC});
+    objects.push_back({SceneObject::Props, "Props (buildings)", DrawPropsInspector});
     objects.push_back({SceneObject::Player, "Player", [](EditorContext& c) {
         auto position = c.scene.player.GetPosition();
         if (Vector3("Feet position", position)) c.scene.player.SetPosition(position);

@@ -31,7 +31,7 @@ public:
                         if (ImGui::IsMouseDoubleClicked(0)) {
                             if (file.model >= 0) {
                                 c.scene.LoadNPCModel(static_cast<ModelType>(file.model)); c.state.selection = SceneObject::NPC;
-                            } else if (category == 1 && c.scene.npc.GetModel() && c.scene.npc.GetModel()->HasAnimation(file.clip)) {
+                            } else if (category == 1 && c.scene.ActiveNPC().GetModel() && c.scene.ActiveNPC().GetModel()->HasAnimation(file.clip)) {
                                 c.scene.PreviewAnimation(file.clip); c.state.selection = SceneObject::NPC;
                             } else c.scene.Log("Asset: " + file.path);
                         }

@@ -43,6 +43,10 @@ public:
     }
 
     // Setters Functions
+    glm::vec2 GetLookAngles() const { return {yaw,pitch}; }
+    void SetLookAngles(glm::vec2 angles) {
+        yaw=angles.x; pitch=glm::clamp(angles.y,-80.f,80.f); updateCameraVectors();
+    }
     void setCameraPos(glm::vec3 cp) {
         cameraPos = cp;
     };
@@ -52,7 +56,7 @@ public:
         if (glm::length(direction) < 0.0001f) return;
         direction = glm::normalize(direction);
         yaw = glm::degrees(atan2(direction.z, direction.x));
-        pitch = glm::clamp(glm::degrees(asin(direction.y)), -80.0f, 80.0f);
+        pitch = glm::clamp(glm::degrees(glm::asin(direction.y)), -80.0f, 80.0f);
         updateCameraVectors();
     }
 

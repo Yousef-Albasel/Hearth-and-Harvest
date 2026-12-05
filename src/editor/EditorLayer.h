@@ -17,6 +17,8 @@ private:
     std::vector<std::unique_ptr<EditorPanel>> panels;
     bool wasCaptured = false;
     double lastX = 0, lastY = 0;
+    char worldPath[512] = "../saves/world.json";
+    std::string persistenceStatus;
     void DrawMenu(Scene& scene);
     void BuildLayout(ImGuiID dockspace, ImVec2 size);
     void Focus(Scene& scene);

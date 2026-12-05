@@ -296,6 +296,27 @@ void Model::RenderWithBones(Shader& shader, const glm::mat4& worldTransform,
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void Model::RenderMany(Shader& shader, const std::vector<glm::mat4>& worldTransforms) const {
+    if (worldTransforms.empty()) return;
+    shader.SetUniform1i("useBones", 0);
+    shader.SetUniform1i("textureSampler", 0);
+    const int modelLocation = glGetUniformLocation(shader.GetID(), "model");
+    for (auto& mesh : m_meshes) {
+        const auto& texture = m_texture ? m_texture : mesh.texture;
+        const bool textured = texture && texture->IsLoaded() && mesh.hasTexCoords;
+        shader.SetUniform1i("hasTexture", textured ? 1 : 0);
+        shader.SetUniform3v("color", mesh.diffuseColor);
+        if (textured) texture->Bind(0);
+        glBindVertexArray(mesh.VAO);
+        for (const auto& transform : worldTransforms) {
+            glUniformMatrix4fv(modelLocation, 1, GL_FALSE, &transform[0][0]);
+            glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+        }
+    }
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void Model::BindTexture(unsigned int slot) const {
     if (m_texture) {
         m_texture->Bind(slot);

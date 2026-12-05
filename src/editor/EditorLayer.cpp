@@ -29,9 +29,28 @@ void EditorLayer::DrawMenu(Scene& scene) {
     if (!ImGui::BeginMainMenuBar()) return;
     ImGui::TextColored({.77f,.87f,.66f,1}, "Hearth & Harvest"); ImGui::Dummy({20,0});
     if (ImGui::BeginMenu("Scene")) {
+        ImGui::SetNextItemWidth(300);
+        ImGui::InputText("World file",worldPath,sizeof(worldPath));
+        if(ImGui::MenuItem("Save World")) {
+            auto result=scene.SaveWorld(worldPath);
+            persistenceStatus=result ? std::string("Saved world: ")+worldPath : result.error;
+        }
+        if(ImGui::MenuItem("Load World")) {
+            auto result=scene.LoadWorld(worldPath);
+            persistenceStatus=result ? "World loaded. Simulation paused; NPC is idle." : result.error;
+            if(result) {
+                state.running=false; state.step=false; state.captureMouse=false; state.tileBrush=TileBrush::Off;
+                state.placingLabel=false; state.movingLabel.clear(); state.selectedLabel.clear();
+            }
+        }
+        if(!persistenceStatus.empty()) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+350);
+            ImGui::TextUnformatted(persistenceStatus.c_str()); ImGui::PopTextWrapPos();
+        }
+        ImGui::Separator();
         if (ImGui::MenuItem("Focus selection", "F")) state.focusSelection = true;
-        if (ImGui::MenuItem("Stop NPC actions")) scene.SetNPCAction(NPCAction::None);
-        ImGui::Separator(); ImGui::TextDisabled("Scene edits are session-only");
+        if (ImGui::MenuItem("Stop NPC actions")) scene.StopNPCs();
+        ImGui::Separator(); ImGui::TextDisabled("Save World preserves scene edits and crop progress");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Tools")) {
@@ -71,8 +90,21 @@ void EditorLayer::BuildLayout(ImGuiID dockspace, ImVec2 size) {
 }
 void EditorLayer::Focus(Scene& scene) {
     glm::vec3 target(0,1,0); float distance = 20;
-    if (state.selection == SceneObject::NPC) { target = scene.npc.GetPosition(); distance = 6 * scene.npc.GetScale(); }
+    if(state.selection==SceneObject::Map) {
+        if(const auto* label=scene.FindLabel(state.selectedLabel)) { target=label->center; distance=12; }
+    }
+    if (state.selection == SceneObject::NPC) { target = scene.ActiveNPC().GetPosition(); distance = 6 * scene.ActiveNPC().GetScale(); }
     if (state.selection == SceneObject::Player) { target = scene.player.GetEyePosition(); distance = 6; }
+    if (state.selection == SceneObject::Props) {
+        if (const auto* prop = scene.FindProp(state.selectedProp)) { target = prop->position; distance = 18; }
+    }
+    if (state.selection == SceneObject::Farm) {
+        const auto plot=scene.farm.GetPlotBounds(); const auto& terrain=scene.farm.GetTerrain();
+        target={-terrain.GetHalfSize()+(plot.x+plot.width*.5f)*terrain.GetTileSize(),0,
+            -terrain.GetHalfSize()+(plot.z+plot.height*.5f)*terrain.GetTileSize()};
+        distance=std::max(4,std::max(plot.width,plot.height))*terrain.GetTileSize()*1.7f;
+        if(!plot.width) target={0,0,0};
+    }
     state.camera.setCameraPos(target + glm::normalize(glm::vec3(1,.5f,1.5f)) * distance);
     state.camera.LookAt(target);
     state.focusSelection = false;
@@ -103,10 +135,13 @@ void EditorLayer::ProcessInput(GLFWwindow* window, float dt) {
     if (state.enabled && focused) {
         if (!io.WantTextInput && state.viewportHovered && ImGui::IsMouseClicked(1)) state.captureMouse = true;
         if (ImGui::IsMouseReleased(1) || ImGui::IsKeyPressed(ImGuiKey_Escape)) state.captureMouse = false;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { state.tileBrush=TileBrush::Off; state.placingLabel=false; state.movingLabel.clear(); state.placingProp=false; }
         if (!io.WantTextInput && state.viewportHovered && ImGui::IsKeyPressed(ImGuiKey_F3, false)) state.captureMouse = !state.captureMouse;
         if (!io.WantTextInput && state.viewportFocused && !state.captureMouse) {
             if (ImGui::IsKeyPressed(ImGuiKey_F, false)) state.focusSelection = true;
-            for (int i = 0; i < 4; ++i) if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + i), false)) state.tool = static_cast<TransformTool>(i);
+            for (int i = 0; i < 4; ++i) if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + i), false)) {
+                state.tool = static_cast<TransformTool>(i); state.tileBrush=TileBrush::Off; state.placingLabel=false;
+            }
         }
     }
     const bool captured = focused && (!state.enabled || state.captureMouse);

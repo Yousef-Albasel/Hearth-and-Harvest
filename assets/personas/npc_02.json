@@ -1,0 +1,9 @@
+{
+  "name": "Tomas",
+  "persona": "An early riser who loves a tidy field. Tomas harvests the moment a crop is ready and dislikes leaving soil bare.",
+  "money": 5,
+  "numCrops": 0,
+  "seeds": 8,
+  "leisure": "tavern",
+  "model": "peasant_2"
+}

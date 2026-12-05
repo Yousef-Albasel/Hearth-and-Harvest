@@ -1,0 +1,23 @@
+Quaternius low-poly models (CC0 1.0 Universal, public domain)
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Author: Quaternius (https://quaternius.com). Downloaded 2026-12-04 from Poly Pizza, which lists each model as CC0.
+Attribution is not required.
+
+file | Poly Pizza page | original title
+fantasy_house.glb | https://poly.pizza/m/BH2XHWUNmF | Fantasy House
+house_a.glb | https://poly.pizza/m/RSwoYSLblu | House
+house_b.glb | https://poly.pizza/m/oJJIRwv6Bo | House
+house_c.glb | https://poly.pizza/m/L7h0SjZX2K | House
+house_d.glb | https://poly.pizza/m/k6tP5nFUd2 | House
+fantasy_inn.glb | https://poly.pizza/m/x3ZcGn3jr4 | Fantasy Inn
+fantasy_stable.glb | https://poly.pizza/m/qhNQSOGGbi | Fantasy Stable
+blacksmith.glb | https://poly.pizza/m/bV52eTG1Aj | Blacksmith
+barn.glb | https://poly.pizza/m/vSqQNA7ez6 | Barn
+fence_a.glb | https://poly.pizza/m/e02PFKKhbr | Fence
+fence_b.glb | https://poly.pizza/m/U7g0Wxpt63 | Fence
+well.glb | https://poly.pizza/m/QlqncKYxXb | Well
+market_stand_a.glb | https://poly.pizza/m/DGIM5HGISb | Market Stand
+market_stand_b.glb | https://poly.pizza/m/hts7l0NZxW | Market Stand
+crate.glb | https://poly.pizza/m/3VGWnZPXmG | Crate
+barrel.glb | https://poly.pizza/m/ONdghDBByN | Barrel
+hay.glb | https://poly.pizza/m/Yu8TOERkpw | Hay

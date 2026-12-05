@@ -70,6 +70,43 @@ uniform vec3 lightDirection;
 uniform vec3 lightColor;
 uniform vec3 ambientColor;
 uniform vec3 cameraPos;
+// ---- Shared lighting (same block in terrain, grass, crop, flower, model and water shaders) ----
+uniform vec3 groundAmbient;      // light bounced up from the ground; ambientColor is the sky above
+uniform vec3 fogColor;           // the sky's horizon color
+uniform float fogDensity;
+uniform vec3 viewPos;
+uniform mat4 lightSpace;
+uniform int shadowsOn;
+uniform sampler2DShadow shadowMap;
+
+// 1 = fully lit by the sun, 0 = in shadow. 3x3 hardware-filtered taps give soft edges.
+float SunShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
+    if (shadowsOn == 0) return 1.0;
+    float facing = dot(normal, lightDir);
+    vec4 clip = lightSpace * vec4(worldPos + normal * 0.06, 1.0);
+    vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+    if (p.z >= 1.0 || p.x <= 0.0 || p.y <= 0.0 || p.x >= 1.0 || p.y >= 1.0) return 1.0;
+    float bias = mix(0.0012, 0.0003, clamp(abs(facing), 0.0, 1.0));
+    vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            lit += texture(shadowMap, vec3(p.xy + vec2(x, y) * texel, p.z - bias));
+    lit /= 9.0;
+    // Fade out toward the edge of the shadowed area instead of a hard border.
+    vec2 edge = min(p.xy, 1.0 - p.xy);
+    return mix(1.0, lit, smoothstep(0.0, 0.08, min(edge.x, edge.y)));
+}
+// Sky light from above, ground bounce from below.
+vec3 HemisphereAmbient(vec3 normal) {
+    return mix(groundAmbient, ambientColor, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
+}
+// Aerial perspective: distant things fade toward the horizon color.
+vec3 ApplyFog(vec3 color, vec3 worldPos) {
+    float d = max(length(worldPos - viewPos) - 35.0, 0.0) * fogDensity;
+    return mix(color, fogColor, 1.0 - exp(-d * d));
+}
+
 void main() {
     vec4 texel = hasTexture ? texture(textureSampler, fragTexCoord) : vec4(1.0);
     // Cut out transparent petal cards; no order-dependent alpha blending is needed.
@@ -81,6 +118,7 @@ void main() {
     float diffuse = max(dot(normal, normalize(lightDirection)), 0.0);
     // GLB material factors are linear; embedded base-color images are sRGB.
     vec3 albedo = color * pow(texel.rgb, vec3(2.2));
-    vec3 lit = albedo * (ambientColor + lightColor * (0.15 + diffuse * 0.65));
-    FragColor = vec4(pow(max(lit, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
+    float shadow = SunShadow(fragPos, vec3(0.0, 1.0, 0.0), normalize(lightDirection));
+    vec3 lit = albedo * (HemisphereAmbient(normal) + lightColor * (0.15 + diffuse * 0.65) * shadow);
+    FragColor = vec4(ApplyFog(pow(max(lit, vec3(0.0)), vec3(1.0 / 2.2)), fragPos), 1.0);
 }

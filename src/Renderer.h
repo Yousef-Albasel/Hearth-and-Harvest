@@ -1,4 +1,8 @@
 #pragma once
+#include "environment/PropModels.h"
+#include <vector>
+#include "environment/Water.h"
+#include "render/ShadowMap.h"
 #include "Vendor/Camera.h"
 #include "Vendor/RenderTarget.h"
 #include "Vendor/Shader.h"
@@ -14,5 +18,13 @@ public:
     RenderTarget& Viewport() { return viewport; }
 private:
     RenderTarget viewport;
-    std::unique_ptr<Shader> modelShader, terrainShader, skyShader;
+    std::unique_ptr<Shader> modelShader, terrainShader, skyShader, waterShader, depthShader;
+    Water water;
+    ShadowMap shadowMap;
+    std::vector<PropModels::Batch> propBatches; // props grouped by model, rebuilt when the props change
+    unsigned batchedRevision = 0;
+    std::vector<PropModels::Batch> cropBatches; // crop plants (CropVisuals.h), rebuilt when the farm's crops change
+    unsigned cropRevision = 0;
+    bool batchesBuilt = false;
+    void RenderShadows(Scene& scene, Camera& camera, glm::vec3 sun);
 };

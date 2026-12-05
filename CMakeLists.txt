@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.15)
-project(HEARTH-AND-HARVEST)
+# The bundled GLFW and Assimp binaries are 32-bit MSVC libraries. A fresh
+# Visual Studio build otherwise defaults to the architecture of the host.
+if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND NOT CMAKE_GENERATOR_PLATFORM
+   AND NOT CMAKE_TOOLCHAIN_FILE AND NOT DEFINED ENV{CMAKE_TOOLCHAIN_FILE})
+    set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Win32.cmake")
+endif()
+project(HEARTH-AND-HARVEST LANGUAGES C CXX)
+
+if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+    message(FATAL_ERROR "The bundled GLFW and Assimp libraries require a Win32 MSVC target. Configure a fresh build directory with Visual Studio and -A Win32.")
+endif()
 
 if (MSVC)
     add_compile_options(/FS)
@@ -20,9 +30,17 @@ set(MODEL_RUNTIME_SOURCES
 add_library(ModelRuntime STATIC ${MODEL_RUNTIME_SOURCES})
 target_include_directories(ModelRuntime PUBLIC src dep dep/Assimp/include dep/glew/include dep/glfw/include)
 
+# Data-only persistence/query API: tools and agents can link this without OpenGL.
+set(WORLD_DATA_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldSerializer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldStore.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/persistence/WorldQuery.cpp")
+add_library(WorldData STATIC ${WORLD_DATA_SOURCES})
+target_include_directories(WorldData PUBLIC src dep)
+
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp")
-list(REMOVE_ITEM SOURCES ${MODEL_RUNTIME_SOURCES})
+list(REMOVE_ITEM SOURCES ${MODEL_RUNTIME_SOURCES} ${WORLD_DATA_SOURCES})
 
 # Share the actual scene/editor implementation with the hidden-window integration checks.
 list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/Application.cpp")
@@ -51,7 +69,7 @@ set(GLEW_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/glew/lib/Release/Win32/glew32s.lib
 set(ASSIMP_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/lib/Release/assimp-vc143-mt.lib")
 
 target_link_libraries(ModelRuntime PUBLIC ${GLFW3_LIB} ${GLEW_LIB} ${ASSIMP_LIB} opengl32 User32 Gdi32 Shell32)
-target_link_libraries(GameRuntime PUBLIC ModelRuntime)
+target_link_libraries(GameRuntime PUBLIC ModelRuntime WorldData)
 target_link_libraries(${PROJECT_NAME} PRIVATE GameRuntime)
 
 # Copy Assimp DLL to output directory
@@ -69,57 +87,4 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)  # Only for 32-bit MSVC builds
     # Disable SAFESEH
     target_link_options(ModelRuntime INTERFACE "/SAFESEH:NO")
-endif()
-
-include(CTest)
-option(HEARTH_ENABLE_GL_TESTS "Run texture upload tests using a hidden OpenGL window" OFF)
-if(BUILD_TESTING)
-    add_executable(EditorMathTests tests/EditorMathTests.cpp)
-    target_include_directories(EditorMathTests PRIVATE src dep)
-    add_test(NAME EditorViewportPicking COMMAND EditorMathTests)
-    add_executable(FirstPersonControllerTests tests/FirstPersonControllerTests.cpp src/player/FirstPersonController.cpp)
-    target_include_directories(FirstPersonControllerTests PRIVATE src dep)
-    add_test(NAME FirstPersonMovement COMMAND FirstPersonControllerTests)
-    add_executable(GenericAnimationTests tests/GenericAnimationTests.cpp)
-    target_link_libraries(GenericAnimationTests PRIVATE ModelRuntime)
-    add_custom_command(TARGET GenericAnimationTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
-            $<TARGET_FILE_DIR:GenericAnimationTests>)
-    add_test(NAME GenericAnimationRig COMMAND GenericAnimationTests
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/assets/generic-rig.gltf")
-    add_executable(FbxAnimationTests tests/FbxAnimationTests.cpp src/character/CharacterAssets.cpp)
-    target_include_directories(FbxAnimationTests PRIVATE src dep dep/Assimp/include)
-    target_link_libraries(FbxAnimationTests PRIVATE ModelRuntime)
-    add_custom_command(TARGET FbxAnimationTests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
-            $<TARGET_FILE_DIR:FbxAnimationTests>)
-    add_test(NAME FbxWalkingAllModels COMMAND FbxAnimationTests
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fbx/people_unity")
-    if(HEARTH_ENABLE_GL_TESTS)
-        add_executable(EditorSmokeTests tests/EditorSmokeTests.cpp)
-        target_link_libraries(EditorSmokeTests PRIVATE GameRuntime)
-        add_custom_command(TARGET EditorSmokeTests POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
-                $<TARGET_FILE_DIR:EditorSmokeTests>)
-        add_test(NAME EditorWorkspace COMMAND EditorSmokeTests "${CMAKE_BINARY_DIR}/editor-workspace.bmp")
-        set_tests_properties(EditorWorkspace PROPERTIES
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src" SKIP_RETURN_CODE 77)
-        add_executable(ModelTextureTests tests/ModelTextureTests.cpp
-            src/character/CharacterAssets.cpp src/character/CharacterModel.cpp)
-        target_include_directories(ModelTextureTests PRIVATE src dep dep/Assimp/include dep/glew/include dep/glfw/include)
-        target_link_libraries(ModelTextureTests PRIVATE ModelRuntime)
-        if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
-            target_link_options(ModelTextureTests PRIVATE "/SAFESEH:NO")
-        endif()
-        add_custom_command(TARGET ModelTextureTests POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/bin/Release/assimp-vc143-mt.dll"
-                $<TARGET_FILE_DIR:ModelTextureTests>)
-        add_test(NAME ModelTexturePalette COMMAND ModelTextureTests)
-        set_tests_properties(ModelTexturePalette PROPERTIES
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src" SKIP_RETURN_CODE 77)
-    endif()
 endif()

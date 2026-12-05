@@ -3,6 +3,7 @@
 #include "Terrain.h"
 #include "FoliageManager.h"
 #include "engine/aabb.h"
+#include "environment/Prop.h"
 #include <string>
 
 struct InteractionResult {
@@ -16,24 +17,29 @@ class Farm
 public:
     Farm() = default;
     ~Farm();
+    Farm(const Farm&) = delete;
+    Farm& operator=(const Farm&) = delete;
 
     void Init(int gridTiles = 64, float tileSize = 4.0f);
+    void Init(const FarmState& state);
+    FarmState CaptureState() const;
+    void Swap(Farm& other) noexcept;
+    PlotBounds GetPlotBounds() const;
+    bool PaintTile(int x, int z, bool add);
+    bool SetTraversalCost(int x, int z, float cost);
+    bool CanTraverse(glm::vec3 from, glm::vec3 to, float radius = 0) const;
+    // Marks tiles under props' footprints as occupied (farm soil never is). Call after props change.
+    void SetOccupancy(const std::vector<world::Prop>& props);
+    // A* route as world waypoints ending at `to`, shortened where a straight walk of this radius is clear.
+    // Empty when unreachable.
+    std::vector<glm::vec3> FindPath(glm::vec3 from, glm::vec3 to, float radius) const;
+    // 1 per tile reachable on foot from a world position.
+    std::vector<char> ReachableFrom(glm::vec3 from) const;
 
-    void Update(float deltaTime);
+    void Update(float gameHours); // elapsed game hours
 
     void Render(
         Shader& terrainShader,
-        const glm::mat4& view,
-        const glm::mat4& projection,
-        const glm::vec3& cameraPosition,
-        const glm::vec3& sunDirection,
-        const glm::vec3& sunColor,
-        const glm::vec3& ambientColor,
-        float time
-    );
-
-    // Render crop objects on top of plots
-    void RenderCrops(
         const glm::mat4& view,
         const glm::mat4& projection,
         const glm::vec3& cameraPosition,
@@ -59,25 +65,21 @@ public:
     void ResolveTerrainCollision(glm::vec3& position, PhysicsComponent& physics, float heightOffset = 1.25f) const;
 
     Terrain& GetTerrain() { return terrain; }
+    const Terrain& GetTerrain() const { return terrain; }
+    const GrassManager* GetGrassManager() const { return foliage.GetGrassManager(); }
+    // Changes whenever a crop is planted, grows, withers or is cleared (renderers cache crop instances).
+    unsigned CropRevision() const { return cropRevision; }
 
 private:
     Terrain terrain;
     FoliageManager foliage;
     
-    Shader* cropShader = nullptr;
-    VertexArray* cropVA = nullptr;
-    VertexBuffer* cropVB = nullptr;
-    ElementBuffer* cropIB = nullptr;
-    unsigned int cropIndexCount = 0;
-    bool cropMeshDirty = true;
+    unsigned cropRevision = 0;
+    bool initialized = false;
+
+    void UpdateCropGrowth(float deltaTime); // deltaTime: elapsed game hours
+    void CropsChanged();
     
-    void InitFarmArea();
-    void UpdateCropGrowth(float deltaTime);
-    void BuildCropMesh();
-    void UpdateCropMesh();
-    
-    int farmStartX = 14;
-    int farmStartZ = 14;
-    int farmWidth = 4;
-    int farmHeight = 4;
+    bool foliageDirty = false;
+    FoliageSettings foliageSettings;
 };

@@ -1,0 +1,33 @@
+#pragma once
+#include <filesystem>
+#include <string>
+
+// The rectangle of tiles an NPC farms. Tile coordinates, not world units.
+struct FarmPlot {
+    int x = 0, z = 0, width = 0, height = 0;
+    bool Empty() const { return width <= 0 || height <= 0; }
+    bool Contains(int tx, int tz) const { return tx >= x && tz >= z && tx < x + width && tz < z + height; }
+};
+
+// The asset supplies starting values. Each NPC then owns its live copy.
+struct NPCTraits {
+    std::string name = "Farmer", persona = "A village farmer.";
+    int money = 0, numCrops = 0, seeds = 10;
+    std::string model = "peasant_1";
+    FarmPlot farm;
+    std::string role = "farmer";   // "farmer" (gets a farmstead) or "tavern_keeper" (runs the tavern, no farm)
+    std::string leisure = "plaza"; // favourite evening: "plaza", "tavern" or "home"
+    bool IsKeeper() const { return role == "tavern_keeper"; }
+
+    bool Valid() const {
+        return name.size() <= 128 && name.find_first_not_of(" \r\n\t") != std::string::npos &&
+            persona.size() <= 2048 && persona.find_first_not_of(" \r\n\t") != std::string::npos &&
+            money >= 0 && numCrops >= 0 && seeds >= 0 && !model.empty() && model.size() <= 64 &&
+            farm.x >= 0 && farm.z >= 0 && farm.width >= 0 && farm.height >= 0 &&
+            farm.width <= 128 && farm.height <= 128 &&
+            (role == "farmer" || role == "tavern_keeper") &&
+            (leisure == "plaza" || leisure == "tavern" || leisure == "home");
+    }
+};
+
+NPCTraits LoadNPCPersona(const std::filesystem::path& file);

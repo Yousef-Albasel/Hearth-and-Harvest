@@ -3,6 +3,7 @@
 #include <cmath>
 #include <random>
 #include <iostream>
+#include <algorithm>
 
 GrassManager::GrassManager()
     : density(100.0f) {
@@ -13,12 +14,23 @@ GrassManager::~GrassManager() {
     delete vb;
     delete ib;
     delete instanceVB;
+    glDeleteTextures(1,&terrainMask);
 }
 
-void GrassManager::Init(float d, Terrain* terrain) {
+void GrassManager::Init(float d, Terrain* terrain, uint32_t generationSeed) {
     density = d;
+    seed = generationSeed;
     GenerateInstances(terrain);
     BuildBuffers();
+    worldSize=terrain->GetWorldSize();
+    glGenTextures(1,&terrainMask);
+    glBindTexture(GL_TEXTURE_2D,terrainMask);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_R32F,terrain->GetNumTiles(),terrain->GetNumTiles(),0,GL_RED,GL_FLOAT,nullptr);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    UpdateTerrainMask(*terrain);
     std::cout << "Grass system initialized: " << instanceCount << " blades" << std::endl;
 }
 
@@ -28,11 +40,16 @@ void GrassManager::GenerateInstances(Terrain* terrain) {
     float worldSize = terrain->GetWorldSize();
     float half = terrain->GetHalfSize();
 
-    std::mt19937 rng(42); // fixed seed for reproducibility
+    std::mt19937 rng(seed);
     std::uniform_real_distribution<float> dist(0.0f, 1.0f);
 
     // density controls blades per unit area
     int totalBlades = (int)(density * worldSize);
+    // Keep candidates under soil as well, so erasing soil reveals existing grass.
+    // At least the normal grass density must be available in an empty/all-soil world.
+    float maxDensity=Tile(TileType::Grass).grassDensity;
+    for(int z=0;z<terrain->GetNumTiles();++z) for(int x=0;x<terrain->GetNumTiles();++x)
+        maxDensity=std::max(maxDensity,terrain->GetTile(x,z)->grassDensity);
 
     for (int i = 0; i < totalBlades; ++i) {
         float worldX = -half + dist(rng) * worldSize;
@@ -40,8 +57,8 @@ void GrassManager::GenerateInstances(Terrain* terrain) {
 
         if (!terrain->IsInBounds(worldX, worldZ)) continue;
 
-        float grassDensity = terrain->GetGrassDensity(worldX, worldZ);
-        if (dist(rng) > grassDensity) continue;
+        const float threshold=dist(rng);
+        if (threshold > maxDensity) continue;
 
         float height = terrain->GetHeightAt(worldX, worldZ);
 
@@ -52,12 +69,15 @@ void GrassManager::GenerateInstances(Terrain* terrain) {
         inst.tilt = 0.0f;
         inst.bendDir = glm::vec2(0.0f);
         inst.groundColor = terrain->GetTerrainColor(worldX, worldZ);
+        inst.densityThreshold=threshold;
 
         instances.push_back(inst);
     }
 }
 
 void GrassManager::BuildBuffers() {
+    delete va; va=nullptr; delete vb; vb=nullptr; delete ib; ib=nullptr;
+    delete instanceVB; instanceVB=nullptr; instanceCount=0;
     // Grass blade geometry — cross-shaped with V-ridge
     float w = 0.08f;
     float h = 1.0f;
@@ -137,7 +157,7 @@ void GrassManager::BuildBuffers() {
     // Instance data
     if (!instances.empty()) {
         std::vector<float> instanceData;
-        instanceData.reserve(instances.size() * 8);
+        instanceData.reserve(instances.size() * 9);
 
         for (const auto& inst : instances) {
             instanceData.push_back(inst.position.x);
@@ -148,6 +168,7 @@ void GrassManager::BuildBuffers() {
             instanceData.push_back(inst.groundColor.x);
             instanceData.push_back(inst.groundColor.y);
             instanceData.push_back(inst.groundColor.z);
+            instanceData.push_back(inst.densityThreshold);
         }
 
         instanceVB = new VertexBuffer(instanceData.data(), instanceData.size() * sizeof(float));
@@ -156,20 +177,23 @@ void GrassManager::BuildBuffers() {
         instanceVB->Bind();
 
         glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)0);
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)0);
         glVertexAttribDivisor(2, 1);
 
         glEnableVertexAttribArray(3);
-        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(3 * sizeof(float)));
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(3 * sizeof(float)));
         glVertexAttribDivisor(3, 1);
 
         glEnableVertexAttribArray(4);
-        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(4 * sizeof(float)));
+        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(4 * sizeof(float)));
         glVertexAttribDivisor(4, 1);
 
         glEnableVertexAttribArray(5);
-        glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void*)(5 * sizeof(float)));
+        glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(5 * sizeof(float)));
         glVertexAttribDivisor(5, 1);
+        glEnableVertexAttribArray(6);
+        glVertexAttribPointer(6,1,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(8*sizeof(float)));
+        glVertexAttribDivisor(6,1);
 
         instanceCount = instances.size();
     }
@@ -181,6 +205,16 @@ void GrassManager::SetDensity(float d) {
     density = d;
 }
 
+void GrassManager::UpdateTerrainMask(const Terrain& terrain) {
+    const int n=terrain.GetNumTiles();
+    std::vector<float> mask; mask.reserve(n*n);
+    for(int z=0;z<n;++z) for(int x=0;x<n;++x) mask.push_back(terrain.GetTile(x,z)->grassDensity);
+    GLint texture; glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture);
+    glBindTexture(GL_TEXTURE_2D,terrainMask);
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,n,n,GL_RED,GL_FLOAT,mask.data());
+    glBindTexture(GL_TEXTURE_2D,texture);
+}
+
 void GrassManager::Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection, float time) {
     if (instanceCount == 0) return;
 
@@ -188,6 +222,12 @@ void GrassManager::Render(Shader& shader, const glm::mat4& view, const glm::mat4
     shader.SetUniformMat4f("view", view);
     shader.SetUniformMat4f("projection", projection);
     shader.SetUniform1f("time", time);
+    GLint activeTexture, previousTexture;
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&activeTexture);
+    glActiveTexture(GL_TEXTURE3); glGetIntegerv(GL_TEXTURE_BINDING_2D,&previousTexture);
+    glBindTexture(GL_TEXTURE_2D,terrainMask);
+    shader.SetUniform1i("terrainMask",3);
+    shader.SetUniform1f("worldSize",worldSize);
 
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -197,6 +237,7 @@ void GrassManager::Render(Shader& shader, const glm::mat4& view, const glm::mat4
     va->Bind();
     ib->Bind();
     glDrawElementsInstanced(GL_TRIANGLES, 60, GL_UNSIGNED_INT, nullptr, instanceCount);
+    glBindTexture(GL_TEXTURE_2D,previousTexture); glActiveTexture(activeTexture);
 
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);

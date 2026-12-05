@@ -1,0 +1,57 @@
+#pragma once
+#include "environment/FarmState.h"
+#include "environment/MapLabel.h"
+#include "environment/Prop.h"
+#include "NPC/Persona.h"
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+class PropModels;
+
+// A prop model the editor can place: asset path plus the size it should have in the world.
+struct PropCatalogEntry {
+    std::string name, model;
+    float width = 0, height = 0; // world units; width (x extent) wins when both are set
+    std::string blocks;          // "footprint" (buildings, fences), "trunk" (trees), "circle" (barrels, rocks:
+                                 // collide but block no tile) or "" (walk-through decor)
+    float sway = 0;              // wind bend, 0 rigid .. 1 a tree in the wind
+};
+
+struct Farmstead {
+    FarmPlot plot;           // tiles the NPC farms
+    glm::vec3 home{0};       // the gate between house and plot (y = 0)
+    glm::vec3 door{0};       // in front of the house, where the NPC rests and goes in to sleep
+    glm::vec3 house{0};      // house center
+    std::string labelName;
+};
+
+// The starter village, laid out by rule from assets/world/village.json (see docs/village-layout.md).
+struct VillageLayout {
+    FarmState farm;                      // grid with path tiles painted; plots are tilled by the caller
+    std::vector<world::Prop> props;      // y = 0; the caller drops them onto the ground
+    std::vector<world::MapLabel> labels; // ids empty; the caller assigns them
+    std::vector<Farmstead> farmsteads;   // one per NPC, in NPC order
+    // Places for the daily routine (y = 0; zero vectors when village.json has none).
+    glm::vec3 wellSpot{0}, well{0};      // where villagers stand to draw water, and the well itself
+    glm::vec3 storeSpot{0}, store{0};    // in front of the storage building (a landmark with "storage": true)
+    glm::vec3 plaza{0};                  // what chatting villagers face
+    std::vector<glm::vec3> chatSpots;    // one per villager, cycled
+    // Market: where traders stand (in front of the stalls) and what they face.
+    std::vector<glm::vec3> marketSpots, marketLooks;
+    // Tavern (the "tavern" block): the inn, the spot outside its door, and the outdoor seats.
+    struct Seat { glm::vec3 spot{0}, table{0}; };
+    glm::vec3 tavern{0}, tavernDoor{0};
+    std::vector<glm::vec3> tavernTables;
+    std::vector<Seat> tavernSeats;
+    glm::vec3 playerStart{0};
+    float playerYaw = -90;
+};
+
+// Catalog only (for the editor). Empty when the file is missing or invalid.
+std::vector<PropCatalogEntry> LoadPropCatalog(const std::filesystem::path& file);
+
+// Throws std::exception with a message when the file is missing or invalid.
+// names: one entry per NPC (used for labels like "Mara's farm").
+VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<std::string>& names, PropModels& models);

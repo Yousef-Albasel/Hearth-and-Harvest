@@ -1,0 +1,9 @@
+{
+  "name": "Lina",
+  "persona": "A thrifty young farmer saving for a bigger plot. Lina plants carefully, never wastes seeds, and keeps an eye on market prices.",
+  "money": 12,
+  "numCrops": 0,
+  "seeds": 6,
+  "leisure": "home",
+  "model": "peasant_3"
+}

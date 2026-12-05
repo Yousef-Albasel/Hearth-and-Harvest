@@ -23,6 +23,13 @@ public:
 
 private:
     vendor::Model m_model;
+    struct PoseCache {
+        bool valid = false;
+        vendor::AnimationPlayback playback;
+        vendor::NodeRotations rotations;
+        std::vector<glm::mat4> pose;
+    };
+    mutable PoseCache poseCache; // last evaluated pose, reused while playback is unchanged
     std::string m_path;
     static vendor::NodeRotations ProceduralRotations(const Skeleton& skeleton);
 };

@@ -1,0 +1,9 @@
+{
+  "name": "Bram",
+  "persona": "The cheerful keeper of the village tavern. Bram knows every villager's favourite cup, opens the doors at ten and wipes the outdoor tables until closing time.",
+  "role": "tavern_keeper",
+  "money": 20,
+  "numCrops": 0,
+  "seeds": 0,
+  "model": "city_dweller_1"
+}

@@ -6,6 +6,33 @@
 #include <filesystem>
 #include <set>
 
+const char* GetModelId(ModelType type) {
+    // Stable save/API identifiers: independent of enum ordering, display names and asset paths.
+    switch(type) {
+    case ModelType::Peasant1: return "peasant_1";
+    case ModelType::Peasant2: return "peasant_2";
+    case ModelType::Peasant3: return "peasant_3";
+    case ModelType::Peasant4: return "peasant_4";
+    case ModelType::Peasant5: return "peasant_5";
+    case ModelType::Peasant6: return "peasant_6";
+    case ModelType::CityDweller1: return "city_dweller_1";
+    case ModelType::CityDweller2: return "city_dweller_2";
+    case ModelType::RichCitizen1: return "rich_citizen_1";
+    case ModelType::RichCitizen2: return "rich_citizen_2";
+    case ModelType::RichCitizen3: return "rich_citizen_3";
+    case ModelType::RichCitizen4: return "rich_citizen_4";
+    case ModelType::King: return "king";
+    case ModelType::Queen: return "queen";
+    default: return "unknown";
+    }
+}
+bool FindModelById(const std::string& id, ModelType& type) {
+    for(int i=0;i<int(ModelType::COUNT);++i) if(id==GetModelId(static_cast<ModelType>(i))) {
+        type=static_cast<ModelType>(i); return true;
+    }
+    return false;
+}
+
 const char* GetModelTypeName(ModelType type) {
     switch (type) {
     case ModelType::Peasant1:      return "Peasant 1";

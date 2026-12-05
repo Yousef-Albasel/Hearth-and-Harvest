@@ -1,0 +1,9 @@
+{
+  "name": "Mara",
+  "persona": "A patient village farmer. Mara checks thirsty seedlings before starting a new row. When two chores are equally urgent, she likes to finish the row she is already tending.",
+  "money": 0,
+  "numCrops": 0,
+  "seeds": 10,
+  "leisure": "plaza",
+  "model": "peasant_1"
+}

@@ -1,0 +1,24 @@
+All models in this folder are by Quaternius (https://quaternius.com), downloaded from Poly Pizza,
+released under CC0 1.0 Universal (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+
+file | Poly Pizza title | source
+tree_a.glb | Tree | https://poly.pizza/m/aVOxaHRPWe
+tree_b.glb | Tree | https://poly.pizza/m/qZtx0AHhcy
+pine_a.glb | Pine | https://poly.pizza/m/699sFuLCN2
+pine_b.glb | Pine | https://poly.pizza/m/Zt62gceKXZ
+birch.glb | Birch Tree | https://poly.pizza/m/k6cozoNfLH
+autumn_tree.glb | Autumn Tree | https://poly.pizza/m/2lRubrT6Na
+fruit_tree.glb | Tree | https://poly.pizza/m/i4QMw4L64D
+bush_berries.glb | Bush with Berries | https://poly.pizza/m/TSbIxkDtxF
+bush.glb | Bush | https://poly.pizza/m/ooG6CkLyE8
+bush_flowers.glb | Bush with Flowers | https://poly.pizza/m/U1ymDy8tbY
+rock_a.glb | Rock | https://poly.pizza/m/4MUaQTcDdc
+rock_b.glb | Rock | https://poly.pizza/m/RtLRqYjfMs
+rock_c.glb | Rock Medium | https://poly.pizza/m/s1OJ3bBzqc
+flowers.glb | Flowers | https://poly.pizza/m/NBUxHir6FJ
+flower_group.glb | Flower Group | https://poly.pizza/m/hfPzQAedOe
+logs.glb | Logs | https://poly.pizza/m/fei4I7FfrJ
+wood.glb | Wood | https://poly.pizza/m/ajBNpMsQ8z
+stump.glb | Tree Stump with Moss | https://poly.pizza/m/nFvEbUX6LE
+crop_corn.glb | Corn | https://poly.pizza/m/IhhB7kGaAQ (crop: growing and ready stages)
+crop_sprout.glb | Plant Big | https://poly.pizza/m/MbhbP7JrTI (crop: seedling and young stages)

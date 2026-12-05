@@ -5,6 +5,7 @@
 #include <vector>
 #include<stdexcept>
 #include "Window.h"
+#include <type_traits>
 struct VertexBufferElement
 {
 	unsigned int type;
@@ -28,31 +29,35 @@ private:
 	unsigned int m_Stride;
 public:
 	VertexBufferLayout() :m_Stride(0) {};
-	template<typename T>
-	void Push(unsigned int count) {
-		std::runtime_error(false);
-	}
-	template <>
-	void Push<float>(unsigned int count) {
-		m_Elements.push_back({ GL_FLOAT,count,GL_FALSE });
-		m_Stride += count * VertexBufferElement::GetSizeOfType(GL_FLOAT);
-	}
-	template <>
-	void Push<unsigned int>(unsigned int count) {
-		m_Elements.push_back({ GL_UNSIGNED_INT,count,GL_FALSE });
-		m_Stride += count * VertexBufferElement::GetSizeOfType(GL_UNSIGNED_INT);
+template<typename T>
+void Push(unsigned int count) {
+    GLenum type;
+    GLboolean normalized = GL_FALSE;
 
-	}
+    if constexpr (std::is_same_v<T, float>) {
+        type = GL_FLOAT;
+    }
+    else if constexpr (std::is_same_v<T, unsigned int>) {
+        type = GL_UNSIGNED_INT;
+    }
+    else if constexpr (std::is_same_v<T, unsigned char>) {
+        type = GL_UNSIGNED_BYTE;
+        normalized = GL_TRUE;
+    }
+    else {
+        throw std::runtime_error("Unsupported vertex buffer type");
+    }
 
-	template <>
-	void Push<unsigned char>(unsigned int count) {
-		m_Elements.push_back({ GL_UNSIGNED_BYTE,count,GL_TRUE });
-		m_Stride += count * VertexBufferElement::GetSizeOfType(GL_UNSIGNED_BYTE);
+    m_Elements.push_back({ type, count, normalized });
+    m_Stride += count * VertexBufferElement::GetSizeOfType(type);
+}
 
-	}
+inline const std::vector<VertexBufferElement> GetElements() const {
+    return m_Elements;
+}
 
-	inline const std::vector<VertexBufferElement> GetElements() const { return m_Elements; }
-	inline unsigned int GetStride() const { return m_Stride; }
-
+inline unsigned int GetStride() const {
+    return m_Stride;
+}
 
 };

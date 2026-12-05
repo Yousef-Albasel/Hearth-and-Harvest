@@ -1,35 +1,96 @@
 #pragma once
+#include "NPC/JobPlanner.h"
 #include "environment/Farm.h"
+#include "environment/Colliders.h"
 #include "environment/Sky.h"
+#include "engine/GameClock.h"
+#include "environment/PropModels.h"
+#include "scene/Village.h"
 #include "NPC/NPC.h"
 #include "player/FirstPersonController.h"
 #include <deque>
+#include "persistence/WorldQuery.h"
+#include <filesystem>
+#include <algorithm>
+#include <memory>
+#include <vector>
 
-enum class SceneObject { None, World, Sky, Terrain, Farm, NPC, Player };
-enum class NPCAction { None, Wander, Plant, Water, Harvest };
+enum class SceneObject { None, World, Sky, Terrain, Farm, NPC, Player, Map, Props };
 
 // Game state and commands. No ImGui or editor dependency.
 class Scene {
 public:
     void Init();
     void Update(float dt, bool updatePlayer);
-    void UpdatePreview(float dt) { npc.AdvancePreview(dt); }
-    void SetNPCAction(NPCAction action);
+    void UpdatePreview(float dt) { for (auto& npc : npcs) npc->AdvancePreview(dt); }
+    void StopNPCs();
     void LoadNPCModel(ModelType type);
     void PreviewAnimation(const std::string& clip);
     void ReloadAnimations();
     void Interact();
     void Log(const std::string& message);
+    world::WorldSnapshot CaptureWorld() const;
+    world::WorldQuery ObserveWorld() const;
+    world::Result SaveWorld(const std::filesystem::path& path);
+    world::Result LoadWorld(const std::filesystem::path& path);
+    bool PaintFarmTile(int x, int z, bool add);
+    bool SetTileBlocked(int x, int z, bool blocked);
+    std::string AddLabel(const std::string& name, glm::vec3 center);
+    bool UpdateLabel(const std::string& id, const std::string& name, glm::vec3 center);
+    bool RemoveLabel(const std::string& id);
+    const world::MapLabel* FindLabel(const std::string& id) const;
+    // Props: static models (houses, fences...). y is snapped to the ground.
+    std::string AddProp(const std::string& model, glm::vec3 position, float yaw, float scale);
+    bool UpdateProp(const std::string& id, glm::vec3 position, float yaw, float scale);
+    bool RemoveProp(const std::string& id);
+    const world::Prop* FindProp(const std::string& id) const;
+    glm::vec2 PropFootprint(const std::string& model, float scale); // from the catalog's "blocks" rule
+    // Solid shapes walkers slide along (props + Blocked tiles), rebuilt after edits.
+    const ColliderWorld& Colliders();
+    bool collidersDirty = true;   // set by anything that adds, moves or removes a solid
+    unsigned propsRevision = 0;   // bumped whenever props change (renderers cache their draw batches)
+    static constexpr float playerRadius = .35f, npcRadius = .3f;
+    std::vector<world::MapLabel> labels;
+    std::vector<world::Prop> props;
+    PropModels propModels;                  // GPU model cache, one per asset path
+    std::vector<PropCatalogEntry> propCatalog; // placeable models from assets/world/village.json
+    std::string worldId = "default-world", playerId = "player_01";
     Farm farm;
     Sky sky;
-    NPC npc;
+    // Every villager. Each persona file in assets/personas spawns one NPC on a new game.
+    std::vector<std::unique_ptr<NPC>> npcs;
+    std::vector<VillagePlaces> routines; // per NPC: home, well, barn, market and plaza spots for the daily routine
+    Economy economy;                     // prices and opening hours (assets/world/market.json)
+    // Tavern garden seats; seatOwners[i] is the id of the NPC holding seat i tonight ("" when free).
+    std::vector<VillageLayout::Seat> tavernSeats;
+    std::vector<std::string> seatOwners;
+    std::vector<glm::vec3> marketSpots;  // where traders stand at the stalls (the player trades there too)
+    // The player's own coins, seeds and harvested crops (planting uses a seed; E at a stall trades).
+    struct Purse { int money = 10, seeds = 8, crops = 0; } purse;
+    static constexpr float tradeReach = 3.0f;    // metres from a market spot
+    bool PlayerAtMarket() const;
+    std::string TradeHint() const;               // "[E] Sell 3 crops (+15 coins)", or "" away from the stalls
+    int selectedNPC = 0; // the NPC the editor inspects and previews
+    NPC& ActiveNPC() { return *npcs[std::clamp(selectedNPC, 0, int(npcs.size()) - 1)]; }
+    const NPC& ActiveNPC() const { return *npcs[std::clamp(selectedNPC, 0, int(npcs.size()) - 1)]; }
+    NPC* FindNPC(const std::string& id);
     FirstPersonController player;
     glm::vec3 sunDirection{0.5f, 0.8f, -0.5f};
     glm::vec3 sunColor{1.1f, 0.95f, 0.8f}, ambientColor{0.35f, 0.4f, 0.55f};
-    glm::vec3 npcTarget{0, 1.25f, 0};
-    float npcSpeed = 3.0f;
-    NPCAction npcAction = NPCAction::None;
-    float time = 0, messageTimer = 0;
+    // Full-daylight colors; while the clock runs, the sun and ambient colors are scaled from these by time of day.
+    glm::vec3 daySunColor{1.1f, 0.95f, 0.8f}, dayAmbientColor{0.35f, 0.4f, 0.55f};
+    SkyColors skyColors; // gradient for the clock's hour; the horizon is also the clear color
+    // Rendering options the editor's World inspector edits (not saved with the world).
+    struct GraphicsSettings {
+        bool shadows = true;
+        int shadowResolution = 2048;  // texels per side
+        float shadowDistance = 100;   // world units covered around the camera
+        float fogDensity = .006f;     // aerial perspective toward the horizon color; 0 = off
+    } graphics;
+    GameClock clock; // world time of day; drives crop growth
+    float time = 0, messageTimer = 0; // time: real seconds (cloud/wind animation)
     std::string interactionMessage;
     std::deque<std::string> messages;
+private:
+    ColliderWorld colliders;
 };

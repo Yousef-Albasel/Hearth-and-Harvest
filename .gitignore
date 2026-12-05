@@ -1,3 +1,9 @@
 blog/
 build/
+saves/
 .vscode
+Qwen3 2B/
+out/
+.vs/
+*.gguf
+hearth-editor.ini

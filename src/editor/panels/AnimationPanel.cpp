@@ -8,10 +8,10 @@ public:
     AnimationPanel() : EditorPanel("Animation") {}
     void Draw(EditorContext& c) override {
         if (ImGui::Begin(Title(), &visible)) {
-            if (c.state.selection != SceneObject::NPC || !c.scene.npc.GetModel()) {
-                ImGui::TextWrapped("Select NPC_01 to preview its animations.");
+            if (c.state.selection != SceneObject::NPC || !c.scene.ActiveNPC().GetModel()) {
+                ImGui::TextWrapped("Select a villager to preview its animations.");
             } else {
-                auto& npc = c.scene.npc;
+                auto& npc = c.scene.ActiveNPC();
                 auto* model = npc.GetModel();
                 auto clips = model->GetAnimationNames();
                 if (!model->HasAnimation(selectedClip)) selectedClip = clips.empty() ? "" : clips.front();

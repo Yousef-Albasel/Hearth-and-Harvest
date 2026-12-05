@@ -1,0 +1,75 @@
+#include "ScenePersistence.h"
+#include "WorldSerializer.h"
+#include "scene/Scene.h"
+#include <stdexcept>
+
+namespace world {
+WorldSnapshot ScenePersistence::Capture(const Scene& scene) {
+    WorldSnapshot s;
+    s.id=scene.worldId; s.farm=scene.farm.CaptureState(); s.labels=scene.labels; s.props=scene.props;
+    s.npcs.clear();
+    for(const auto& npc:scene.npcs) {
+        NPCData d;
+        d.id=npc->GetId(); d.model=GetModelId(npc->GetModelType()); d.traits=npc->GetTraits();
+        d.position=npc->GetPosition(); d.yaw=npc->GetRotation(); d.scale=npc->GetScale();
+        d.moveSpeed=npc->GetMoveSpeed(); d.target=d.position; d.storedCrops=npc->GetStoredCrops();
+        s.npcs.push_back(std::move(d));
+    }
+    s.player.id=scene.playerId; s.player.position=scene.player.GetPosition(); s.player.lookDegrees=scene.player.GetLookAngles();
+    s.player.money=scene.purse.money; s.player.seeds=scene.purse.seeds; s.player.crops=scene.purse.crops;
+    s.environment={scene.time,scene.clock.totalHours,scene.clock.minutesPerDay,scene.sunDirection,scene.sunColor,scene.ambientColor};
+    return s;
+}
+Result ScenePersistence::Restore(Scene& scene, const WorldSnapshot& s) {
+    try {
+        const auto error=WorldSerializer::Validate(s);
+        if(!error.empty()) return {false,error};
+        // All allocating/import work happens before the commit. The active scene
+        // stays untouched on invalid data, missing assets or preparation failure.
+        std::string worldId=s.id, playerId=s.player.id;
+        auto labels=s.labels;
+        auto props=s.props;
+        // A missing prop model is drawn as nothing (and logged by the model loader); it is kept so a later fix restores it.
+        for(const auto& prop:props) scene.propModels.Get(prop.model);
+        std::vector<std::unique_ptr<NPC>> npcs;
+        for(const auto& d:s.npcs) {
+            ModelType type;
+            if(!FindModelById(d.model,type)) return {false,"Unknown character model: " + d.model};
+            auto traits=d.traits ? *d.traits : LoadNPCPersona(std::filesystem::path("../assets/personas") / (d.id + ".json"));
+            if(traits.farm.Empty()) { // saves from before farm plots: take the plot from the persona file
+                try { traits.farm=LoadNPCPersona(std::filesystem::path("../assets/personas") / (d.id + ".json")).farm; }
+                catch(const std::exception&) {}
+            }
+            auto model=std::make_unique<CharacterModel>();
+            if(!model->LoadModel(type)) return {false,"Could not load character asset: " + d.model};
+            auto npc=std::make_unique<NPC>();
+            npc->SetId(d.id);
+            npc->Init(type,std::move(model));
+            npc->SetTraits(std::move(traits));
+            npc->SetTransform(d.position,d.yaw,d.scale);
+            npc->SetMoveSpeed(d.moveSpeed);
+            npc->SetStoredCrops(d.storedCrops);
+            npcs.push_back(std::move(npc));
+        }
+        Farm preparedFarm;
+        preparedFarm.Init(s.farm);
+
+        // Jobs are not saved: every NPC starts idle and plans again.
+        scene.farm.Swap(preparedFarm);
+        scene.npcs.swap(npcs);
+        scene.selectedNPC=0;
+        scene.worldId.swap(worldId); scene.playerId.swap(playerId);
+        scene.labels.swap(labels);
+        scene.props.swap(props);
+        scene.farm.SetOccupancy(scene.props); scene.collidersDirty=true; ++scene.propsRevision;
+        scene.player.Restore(s.player.position,s.player.lookDegrees);
+        scene.purse={s.player.money,s.player.seeds,s.player.crops};
+        for(auto& owner:scene.seatOwners) owner.clear(); // jobs aren't saved, so nobody holds a seat
+        scene.time=s.environment.time; scene.sky.SetTime(scene.time);
+        scene.clock.totalHours=s.environment.clockHours; scene.clock.minutesPerDay=s.environment.minutesPerDay;
+        scene.sunDirection=s.environment.sunDirection; scene.sunColor=s.environment.sunColor; scene.ambientColor=s.environment.ambientColor;
+        scene.messageTimer=0; scene.interactionMessage.clear();
+        return {true,{}};
+    } catch(const std::exception& e) { return {false,e.what()}; }
+}
+}

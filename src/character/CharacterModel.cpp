@@ -42,6 +42,18 @@ vendor::NodeRotations CharacterModel::ProceduralRotations(const Skeleton& skelet
 
 void CharacterModel::Render(Shader& shader, const glm::mat4& transform,
     const Skeleton& skeleton, const vendor::AnimationPlayback& playback) const {
-    m_model.RenderWithBones(shader, transform,
-        m_model.EvaluatePose(playback, ProceduralRotations(skeleton)));
+    // The shadow pass and the main pass draw the same pose in one frame: evaluate it once.
+    auto rotations = ProceduralRotations(skeleton);
+    const auto& p = poseCache.playback;
+    const bool same = poseCache.valid && p.clip == playback.clip && p.previousClip == playback.previousClip &&
+        p.timeSeconds == playback.timeSeconds && p.previousTimeSeconds == playback.previousTimeSeconds &&
+        p.blend == playback.blend && p.loop == playback.loop && p.previousLoop == playback.previousLoop &&
+        p.inPlace == playback.inPlace && poseCache.rotations == rotations;
+    if (!same) {
+        poseCache.pose = m_model.EvaluatePose(playback, rotations);
+        poseCache.playback = playback;
+        poseCache.rotations = std::move(rotations);
+        poseCache.valid = true;
+    }
+    m_model.RenderWithBones(shader, transform, poseCache.pose);
 }

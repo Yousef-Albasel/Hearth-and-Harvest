@@ -147,7 +147,7 @@ void Sky::Update(float dt) {
 }
 
 void Sky::Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection, 
-                 const glm::vec3& sunDir) {
+                 const glm::vec3& sunDir, const SkyColors& colors) {
     // Save current state
     GLboolean depthMask;
     glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
@@ -167,6 +167,9 @@ void Sky::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
     shader.SetUniformMat4f("invProjection", invProj);
     shader.SetUniform1f("time", time);
     shader.SetUniform3v("u_SunDirection", sunDir);
+    shader.SetUniform3v("u_Zenith", colors.zenith);
+    shader.SetUniform3v("u_Horizon", colors.horizon);
+    shader.SetUniform1f("u_Night", colors.night);
     
     // Sparse cloud settings - fewer clouds but denser
     shader.SetUniform1f("cirrus", 0.75f);   // Even higher threshold = fewer wispy clouds

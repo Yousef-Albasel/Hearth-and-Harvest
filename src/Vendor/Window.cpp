@@ -57,6 +57,8 @@ void Window::initGlew() {
     if (glewInit() != GLEW_OK) {
         std::cerr << "Failed to initialize GLEW\n";
         glfwTerminate();
+    } else {
+        std::cout << "OpenGL " << glGetString(GL_VERSION) << " on " << glGetString(GL_RENDERER) << std::endl;
     }
 
 }

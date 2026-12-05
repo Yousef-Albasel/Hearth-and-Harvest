@@ -1,62 +1,92 @@
+#include "render/Lighting.h"
 #include "Farm.h"
+#include "Pathfinding.h"
 #include <iostream>
 #include <cmath>
 #include <GL/glew.h>
+#include <stdexcept>
+#include "GridNavigation.h"
 
-Farm::~Farm()
-{
-    delete cropShader;
-    delete cropVA;
-    delete cropVB;
-    delete cropIB;
+Farm::~Farm() = default;
+
+// Every crop change gets a new, globally unique number, so a renderer caching crop
+// instances notices edits and also a whole farm swapped in by a world load.
+void Farm::CropsChanged() {
+    static unsigned next = 0;
+    cropRevision = ++next;
 }
 
 void Farm::Init(int gridTiles, float tileSize)
 {
-    terrain.Init(gridTiles, tileSize);
-    
-    // Set up the farm area with centered coordinates
-    farmStartX = gridTiles / 2 - farmWidth / 2;
-    farmStartZ = gridTiles / 2 - farmHeight / 2;
-    
-    InitFarmArea();
-    
-    foliage.Init(&terrain);
-    
-    // Initialize crop shader
-    cropShader = new Shader("../src/res/shaders/crop.shader");
-    
-    std::cout << "Farm initialized with " << farmWidth << "x" << farmHeight 
-              << " plot area at tile (" << farmStartX << "," << farmStartZ << ")" << std::endl;
+    if(gridTiles<4) throw std::invalid_argument("Farm needs at least four tiles per side");
+    FarmState state;
+    state.gridSize=gridTiles; state.tileSize=tileSize;
+    const PlotBounds plot{gridTiles/2-2,gridTiles/2-2,4,4};
+    state.tiles.assign(size_t(gridTiles)*gridTiles,Tile(TileType::Grass));
+    for(int z=plot.z;z<plot.z+4;++z) for(int x=plot.x;x<plot.x+4;++x)
+        state.tiles[z*gridTiles+x]=Tile(TileType::Plot);
+    Init(state);
+
 }
 
-void Farm::InitFarmArea()
-{
-    // Create a bordered farm area with tilled plots
-    for (int z = farmStartZ; z < farmStartZ + farmHeight; ++z)
-    {
-        for (int x = farmStartX; x < farmStartX + farmWidth; ++x)
-        {
-            terrain.SetTile(x, z, TileType::Plot);
-        }
+void Farm::Init(const FarmState& state) {
+    if(initialized) throw std::logic_error("Use a fresh Farm for batch initialization");
+    initialized=true;
+    terrain.Init(state.gridSize,state.tileSize,state.tiles,state.relief);
+    foliageSettings=state.foliage;
+    foliage.Init(&terrain,foliageSettings);
+    CropsChanged();
+}
+FarmState Farm::CaptureState() const {
+    FarmState state;
+    state.gridSize=terrain.GetNumTiles(); state.tileSize=terrain.GetTileSize();
+    state.foliage=foliageSettings;
+    state.relief=terrain.GetRelief();
+    state.tiles.reserve(size_t(state.gridSize)*state.gridSize);
+    for(int z=0;z<state.gridSize;++z) for(int x=0;x<state.gridSize;++x) state.tiles.push_back(*terrain.GetTile(x,z));
+    return state;
+}
+void Farm::Swap(Farm& other) noexcept {
+    using std::swap;
+    terrain.Swap(other.terrain); foliage.Swap(other.foliage);
+    swap(initialized,other.initialized);
+    CropsChanged(); other.CropsChanged();
+    swap(foliageDirty,other.foliageDirty);
+    swap(foliageSettings,other.foliageSettings);
+}
+
+bool Farm::PaintTile(int x, int z, bool add) {
+    auto* tile=terrain.GetTile(x,z);
+    if(!tile || !tile->IsWalkable() || tile->IsFarm()==add) return false;
+    return SetTile(x,z,add ? TileType::Plot : TileType::Grass);
+}
+PlotBounds Farm::GetPlotBounds() const {
+    const int n=terrain.GetNumTiles();
+    int minX=n,minZ=n,maxX=-1,maxZ=-1;
+    for(int z=0;z<n;++z) for(int x=0;x<n;++x) if(terrain.GetTile(x,z)->IsFarm()) {
+        minX=std::min(minX,x); minZ=std::min(minZ,z); maxX=std::max(maxX,x); maxZ=std::max(maxZ,z);
     }
+    return maxX<0 ? PlotBounds{0,0,0,0} : PlotBounds{minX,minZ,maxX-minX+1,maxZ-minZ+1};
 }
 
-void Farm::Update(float deltaTime)
+void Farm::Update(float gameHours)
 {
-    UpdateCropGrowth(deltaTime);
+    UpdateCropGrowth(gameHours);
 }
 
 void Farm::UpdateCropGrowth(float deltaTime)
 {
     bool anyChanged = false;
+    bool cropsChanged = false; // a crop changed type or stage (soil color alone doesn't count)
     
-    for (int z = farmStartZ; z < farmStartZ + farmHeight; ++z)
+    for (int z = 0; z < terrain.GetNumTiles(); ++z)
     {
-        for (int x = farmStartX; x < farmStartX + farmWidth; ++x)
+        for (int x = 0; x < terrain.GetNumTiles(); ++x)
         {
             Tile* tile = terrain.GetTile(x, z);
             if (!tile) continue;
+            const TileType typeBefore = tile->type;
+            const int stageBefore = tile->crop.growthStage;
             
             switch (tile->type)
             {
@@ -145,14 +175,12 @@ void Farm::UpdateCropGrowth(float deltaTime)
             default:
                 break;
             }
+            if (tile->type != typeBefore || tile->crop.growthStage != stageBefore) cropsChanged = true;
         }
     }
     
-    if (anyChanged)
-    {
-        terrain.UpdateMesh();
-        cropMeshDirty = true;
-    }
+    if (anyChanged) terrain.UpdateMesh();
+    if (cropsChanged) CropsChanged();
 }
 
 InteractionResult Farm::Interact(float playerX, float playerZ)
@@ -166,9 +194,8 @@ InteractionResult Farm::Interact(float playerX, float playerZ)
         return result;
     }
     
-    // Check if within farm area
-    if (tileX < farmStartX || tileX >= farmStartX + farmWidth ||
-        tileZ < farmStartZ || tileZ >= farmStartZ + farmHeight)
+    // The tile type is the source of truth, including disconnected painted plots.
+    if (!IsOnFarmPlot(playerX, playerZ))
     {
         result.message = "";
         return result;
@@ -244,7 +271,7 @@ InteractionResult Farm::Interact(float playerX, float playerZ)
     if (result.success)
     {
         terrain.UpdateMesh();
-        cropMeshDirty = true;
+        CropsChanged();
     }
     
     return result;
@@ -267,8 +294,7 @@ bool Farm::IsOnFarmPlot(float worldX, float worldZ) const
     if (!terrain.WorldToTile(worldX, worldZ, tileX, tileZ))
         return false;
     
-    return (tileX >= farmStartX && tileX < farmStartX + farmWidth &&
-            tileZ >= farmStartZ && tileZ < farmStartZ + farmHeight);
+    return terrain.GetTile(tileX,tileZ)->IsFarm();
 }
 
 std::string Farm::GetTileStatusText(float worldX, float worldZ) const
@@ -317,12 +343,15 @@ void Farm::Render(
     const glm::vec3& ambientColor,
     float time)
 {
+    if(foliageDirty) { foliage.Refresh(&terrain); foliageDirty=false; }
+
     terrainShader.Bind();
 
     terrainShader.SetUniform3v("lightDirection", sunDirection);
     terrainShader.SetUniform3v("lightColor", sunColor);
     terrainShader.SetUniform3v("ambientColor", ambientColor);
     terrainShader.SetUniform3v("viewPos", cameraPosition);
+    render::ApplyLighting(terrainShader);
 
     terrain.Render(terrainShader, view, projection);
 
@@ -331,205 +360,27 @@ void Farm::Render(
         cameraPosition, sunDirection, sunColor, ambientColor,
         time
     );
-    
-    // Render crops on plots
-    RenderCrops(view, projection, cameraPosition, sunDirection, sunColor, ambientColor, time);
-}
-
-void Farm::BuildCropMesh()
-{
-    std::vector<float> verts;
-    std::vector<unsigned int> inds;
-    
-    float halfSize = terrain.GetHalfSize();
-    float ts = terrain.GetTileSize();
-    unsigned int baseIdx = 0;
-    
-    for (int z = farmStartZ; z < farmStartZ + farmHeight; ++z)
-    {
-        for (int x = farmStartX; x < farmStartX + farmWidth; ++x)
-        {
-            const Tile* tile = terrain.GetTile(x, z);
-            if (!tile) continue;
-            
-            // Only render crops for tiles that have actual growth
-            if (tile->type != TileType::Seeded && tile->type != TileType::Watered &&
-                tile->type != TileType::Growing && tile->type != TileType::Grown &&
-                tile->type != TileType::Withered)
-                continue;
-            
-            float cx = -halfSize + x * ts + ts * 0.5f;
-            float cz = -halfSize + z * ts + ts * 0.5f;
-            
-            // Crop visual parameters based on state
-            float height = 0.0f;
-            glm::vec3 cropColor(0.3f, 0.6f, 0.2f);
-            float width = ts * 0.15f;
-            
-            switch (tile->type)
-            {
-            case TileType::Seeded:
-                height = 0.05f;
-                cropColor = glm::vec3(0.55f, 0.45f, 0.25f);  // Seed color
-                width = ts * 0.08f;
-                break;
-            case TileType::Watered:
-                height = 0.1f + tile->crop.growthStage * 0.15f;
-                cropColor = glm::vec3(0.25f, 0.50f, 0.15f);
-                width = ts * 0.10f;
-                break;
-            case TileType::Growing:
-                height = 0.2f + tile->crop.growthStage * 0.25f;
-                cropColor = glm::vec3(0.30f, 0.55f, 0.18f);
-                width = ts * 0.12f + tile->crop.growthStage * 0.03f;
-                break;
-            case TileType::Grown:
-                height = 0.9f;
-                cropColor = glm::vec3(0.85f, 0.75f, 0.20f);  // Golden wheat
-                width = ts * 0.18f;
-                break;
-            case TileType::Withered:
-                height = 0.3f;
-                cropColor = glm::vec3(0.45f, 0.35f, 0.20f);  // Brown/dead
-                width = ts * 0.10f;
-                break;
-            default:
-                continue;
-            }
-            
-            // Create cross-shaped billboard crop sprites (two quads crossing)
-            // Each plot gets a small grid of crops
-            int cropCount = (tile->type == TileType::Seeded) ? 4 : 6;
-            float spacing = ts / (float)(cropCount + 1);
-            
-            for (int czi = 0; czi < cropCount; ++czi)
-            {
-                for (int cxi = 0; cxi < cropCount; ++cxi)
-                {
-                    float px = cx - ts * 0.5f + spacing * (cxi + 1);
-                    float pz = cz - ts * 0.5f + spacing * (czi + 1);
-                    
-                    // Slight random offset based on position
-                    float hash = std::sin(px * 127.1f + pz * 311.7f) * 43758.5453f;
-                    hash = hash - std::floor(hash);
-                    float offsetX = (hash - 0.5f) * spacing * 0.3f;
-                    float hash2 = std::sin(px * 269.5f + pz * 183.3f) * 43758.5453f;
-                    hash2 = hash2 - std::floor(hash2);
-                    float offsetZ = (hash2 - 0.5f) * spacing * 0.3f;
-                    px += offsetX;
-                    pz += offsetZ;
-                    
-                    float h = height * (0.8f + hash * 0.4f);  // Vary height slightly
-                    float w = width * (0.8f + hash2 * 0.4f);
-                    
-                    // Color variation per crop instance
-                    glm::vec3 cc = cropColor;
-                    cc.r += (hash - 0.5f) * 0.08f;
-                    cc.g += (hash2 - 0.5f) * 0.08f;
-                    
-                    // Quad 1 (X-aligned)
-                    // Bottom-left
-                    verts.insert(verts.end(), {px - w, 0.01f, pz, 0.0f, 0.0f, 1.0f, cc.r*0.7f, cc.g*0.7f, cc.b*0.7f});
-                    // Bottom-right
-                    verts.insert(verts.end(), {px + w, 0.01f, pz, 0.0f, 0.0f, 1.0f, cc.r*0.7f, cc.g*0.7f, cc.b*0.7f});
-                    // Top-left
-                    verts.insert(verts.end(), {px - w * 0.6f, h, pz, 0.0f, 0.0f, 1.0f, cc.r, cc.g, cc.b});
-                    // Top-right
-                    verts.insert(verts.end(), {px + w * 0.6f, h, pz, 0.0f, 0.0f, 1.0f, cc.r, cc.g, cc.b});
-                    
-                    inds.push_back(baseIdx); inds.push_back(baseIdx+1); inds.push_back(baseIdx+2);
-                    inds.push_back(baseIdx+1); inds.push_back(baseIdx+3); inds.push_back(baseIdx+2);
-                    baseIdx += 4;
-                    
-                    // Quad 2 (Z-aligned) - crossing
-                    verts.insert(verts.end(), {px, 0.01f, pz - w, 1.0f, 0.0f, 0.0f, cc.r*0.7f, cc.g*0.7f, cc.b*0.7f});
-                    verts.insert(verts.end(), {px, 0.01f, pz + w, 1.0f, 0.0f, 0.0f, cc.r*0.7f, cc.g*0.7f, cc.b*0.7f});
-                    verts.insert(verts.end(), {px, h, pz - w * 0.6f, 1.0f, 0.0f, 0.0f, cc.r, cc.g, cc.b});
-                    verts.insert(verts.end(), {px, h, pz + w * 0.6f, 1.0f, 0.0f, 0.0f, cc.r, cc.g, cc.b});
-                    
-                    inds.push_back(baseIdx); inds.push_back(baseIdx+1); inds.push_back(baseIdx+2);
-                    inds.push_back(baseIdx+1); inds.push_back(baseIdx+3); inds.push_back(baseIdx+2);
-                    baseIdx += 4;
-                }
-            }
-        }
-    }
-    
-    cropIndexCount = static_cast<unsigned int>(inds.size());
-    
-    if (cropIndexCount == 0)
-    {
-        // Clean up if no crops to render
-        delete cropVA; cropVA = nullptr;
-        delete cropVB; cropVB = nullptr;
-        delete cropIB; cropIB = nullptr;
-        cropMeshDirty = false;
-        return;
-    }
-    
-    // Always recreate buffers since the data size can change
-    // (UpdateData uses glBufferSubData which can't resize)
-    delete cropVA; cropVA = nullptr;
-    delete cropVB; cropVB = nullptr;
-    delete cropIB; cropIB = nullptr;
-    
-    cropVA = new VertexArray();
-    cropVB = new VertexBuffer(verts.data(), static_cast<unsigned int>(verts.size() * sizeof(float)));
-    
-    VertexBufferLayout layout;
-    layout.Push<float>(3);  // position
-    layout.Push<float>(3);  // normal
-    layout.Push<float>(3);  // color
-    
-    cropVA->AddBuffer(*cropVB, layout);
-    
-    cropIB = new ElementBuffer(inds.data(), static_cast<unsigned int>(inds.size() * sizeof(unsigned int)));
-    
-    cropMeshDirty = false;
-}
-
-void Farm::UpdateCropMesh()
-{
-    if (!cropMeshDirty) return;
-    BuildCropMesh();
-}
-
-void Farm::RenderCrops(
-    const glm::mat4& view,
-    const glm::mat4& projection,
-    const glm::vec3& cameraPosition,
-    const glm::vec3& sunDirection,
-    const glm::vec3& sunColor,
-    const glm::vec3& ambientColor,
-    float time)
-{
-    UpdateCropMesh();
-    
-    if (!cropVA || !cropIB || cropIndexCount == 0)
-        return;
-    
-    cropShader->Bind();
-    cropShader->SetUniformMat4f("model", glm::mat4(1.0f));
-    cropShader->SetUniformMat4f("view", view);
-    cropShader->SetUniformMat4f("projection", projection);
-    cropShader->SetUniform3v("lightDirection", sunDirection);
-    cropShader->SetUniform3v("lightColor", sunColor);
-    cropShader->SetUniform3v("ambientColor", ambientColor);
-    cropShader->SetUniform3v("viewPos", cameraPosition);
-    cropShader->SetUniform1f("time", time);
-    
-    glDisable(GL_CULL_FACE);
-    
-    cropVA->Bind();
-    cropIB->Bind();
-    glDrawElements(GL_TRIANGLES, cropIndexCount, GL_UNSIGNED_INT, nullptr);
-    
-    glEnable(GL_CULL_FACE);
+    // Crops are drawn by the Renderer as instanced models (see environment/CropVisuals.h).
 }
 
 bool Farm::SetTile(int x, int z, TileType type)
 {
-    return terrain.SetTile(x, z, type);
+    const auto* tile=terrain.GetTile(x,z);
+    if(!tile || tile->type==type) return false;
+    if(!terrain.SetTile(x,z,type)) return false;
+    terrain.GetTile(x,z)->crop=CropState();
+    CropsChanged(); foliageDirty=true;
+    return true;
+}
+bool Farm::SetTraversalCost(int x, int z, float cost) {
+    auto* tile=terrain.GetTile(x,z);
+    if(!tile || !std::isfinite(cost) || cost<.1f || cost>1000 || tile->traversalCost==cost) return false;
+    tile->traversalCost=cost;
+    return true;
+}
+bool Farm::CanTraverse(glm::vec3 from, glm::vec3 to, float radius) const {
+    return navigation::CanTraverse(terrain.GetNumTiles(),terrain.GetTileSize(),
+        [&](int x,int z) { return terrain.GetTile(x,z); },from,to,radius);
 }
 
 float Farm::GetHeightAt(float worldX, float worldZ) const
@@ -566,4 +417,39 @@ void Farm::ResolveTerrainCollision(glm::vec3& position, PhysicsComponent& physic
             physics.isGrounded = false;
         }
     }
+}
+
+void Farm::SetOccupancy(const std::vector<world::Prop>& props) {
+    const int n=terrain.GetNumTiles();
+    for(int z=0;z<n;++z) for(int x=0;x<n;++x) terrain.GetTile(x,z)->occupied=false;
+    for(const auto& prop:props) world::ForEachPropTile(prop,n,terrain.GetTileSize(),[&](int x,int z) {
+        auto* tile=terrain.GetTile(x,z);
+        if(!tile->IsFarm()) tile->occupied=true;
+    });
+}
+std::vector<glm::vec3> Farm::FindPath(glm::vec3 from, glm::vec3 to, float radius) const {
+    int sx,sz,gx,gz;
+    if(!terrain.WorldToTile(from.x,from.z,sx,sz) || !terrain.WorldToTile(to.x,to.z,gx,gz)) return {};
+    const auto lookup=[&](int x,int z) { return terrain.GetTile(x,z); };
+    const auto tiles=navigation::FindTilePath(terrain.GetNumTiles(),terrain.GetTileSize(),lookup,{sx,sz},{gx,gz});
+    if(tiles.empty()) return {};
+    const float size=terrain.GetTileSize(), half=terrain.GetHalfSize();
+    std::vector<glm::vec3> points;
+    for(size_t i=1;i+1<tiles.size();++i) points.push_back({-half+(tiles[i].x+.5f)*size,to.y,-half+(tiles[i].y+.5f)*size});
+    points.push_back(to);
+    // Smooth: from each point, jump to the furthest later waypoint reachable in a straight line.
+    std::vector<glm::vec3> route;
+    glm::vec3 at=from;
+    for(size_t i=0;i<points.size();) {
+        size_t next=i;
+        for(size_t j=points.size();j-->i+1;) if(CanTraverse(at,points[j],radius)) { next=j; break; }
+        route.push_back(points[next]); at=points[next]; i=next+1;
+    }
+    return route;
+}
+std::vector<char> Farm::ReachableFrom(glm::vec3 from) const {
+    int x,z;
+    const int n=terrain.GetNumTiles();
+    if(!terrain.WorldToTile(from.x,from.z,x,z)) return std::vector<char>(size_t(n)*n,0);
+    return navigation::ReachableTiles(n,[&](int tx,int tz) { return terrain.GetTile(tx,tz); },{x,z});
 }

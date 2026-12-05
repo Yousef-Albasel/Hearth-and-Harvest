@@ -1,0 +1,92 @@
+{
+  "tools": [
+    {
+      "name": "observe_jobs",
+      "description": "Read the bound NPC, current or last job, and eligible offers. Does not mutate the world.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["npc", "job", "offers"],
+        "properties": {
+          "npc": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "persona", "numCrops", "money"],
+            "properties": {
+              "id": {"type": "string"},
+              "name": {"type": "string"},
+              "persona": {"type": "string"},
+              "numCrops": {"type": "integer", "minimum": 0},
+              "money": {"type": "integer", "minimum": 0}
+            }
+          },
+          "job": {
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "status", "message"],
+                "properties": {
+                  "id": {"type": "string"},
+                  "status": {"enum": ["running", "completed", "failed"]},
+                  "message": {"type": "string"}
+                }
+              }
+            ]
+          },
+          "offers": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "action", "x", "z", "reason"],
+              "properties": {
+                "id": {"type": "string"},
+                "action": {"enum": ["water", "harvest", "plant"]},
+                "x": {"type": "integer", "minimum": 0},
+                "z": {"type": "integer", "minimum": 0},
+                "reason": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "accept_job",
+      "description": "Request one offered job for the bound NPC. Acceptance starts work; it does not report a harvest.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["offerId"],
+        "properties": {"offerId": {"type": "string", "minLength": 1}}
+      },
+      "outputSchema": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["accepted", "jobId"],
+            "properties": {"accepted": {"const": true}, "jobId": {"type": "string"}}
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["accepted", "reason"],
+            "properties": {
+              "accepted": {"const": false},
+              "reason": {"enum": ["stale_offer", "busy", "unreachable"]}
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -22,6 +22,9 @@ uniform float time;
 uniform float cirrus;
 uniform float cumulus;
 uniform vec3 u_SunDirection;
+uniform vec3 u_Zenith;  // sky colors for the time of day, from the game clock
+uniform vec3 u_Horizon;
+uniform float u_Night;  // 0 = day, 1 = night
 
 // Hash and noise functions for clouds
 float hash(float n) {
@@ -63,11 +66,13 @@ void main() {
     float sunDot = max(dot(rayDir, sunDir), 0.0);
     float y = rayDir.y;
     
-    // Vibrant sky colors
-    vec3 skyTop = vec3(0.25, 0.45, 0.9);       // Deep rich blue
-    vec3 skyMid = vec3(0.45, 0.65, 0.95);      // Mid blue
-    vec3 skyHorizon = vec3(0.7, 0.82, 0.95);   // Light horizon
-    vec3 skyBottom = vec3(0.75, 0.85, 0.92);    // Below horizon
+    // Gradient driven by the time of day
+    vec3 skyTop = u_Zenith;
+    vec3 skyMid = mix(u_Horizon, u_Zenith, 0.6);
+    vec3 skyHorizon = u_Horizon;
+    vec3 skyBottom = u_Horizon * 0.9;
+    // Sun effects fade out once the sun is below the horizon
+    float sunVisible = smoothstep(-0.12, 0.05, sunDir.y);
     
     // Smooth gradient based on ray direction
     vec3 skyColor;
@@ -82,7 +87,7 @@ void main() {
     // Sun warmth tinting near the sun
     float sunInfluence = pow(sunDot, 4.0);
     vec3 sunWarmth = vec3(1.0, 0.85, 0.6);
-    skyColor = mix(skyColor, sunWarmth, sunInfluence * 0.25);
+    skyColor = mix(skyColor, sunWarmth, sunInfluence * 0.25 * sunVisible);
     
     // Sun glow layers (outer halo → inner disc)
     float sunGlowOuter = pow(sunDot, 16.0);
@@ -90,22 +95,27 @@ void main() {
     float sunGlowInner = pow(sunDot, 256.0);
     float sunDisc = pow(sunDot, 2048.0);
     
-    skyColor += vec3(1.0, 0.8, 0.5) * sunGlowOuter * 0.2;   // Warm outer halo
-    skyColor += vec3(1.0, 0.9, 0.6) * sunGlowMid * 0.4;     // Mid glow
-    skyColor += vec3(1.0, 0.95, 0.8) * sunGlowInner * 0.8;   // Inner glow
-    skyColor += vec3(1.0, 1.0, 0.95) * sunDisc * 3.0;        // Bright sun disc
+    skyColor += (vec3(1.0, 0.8, 0.5) * sunGlowOuter * 0.2 +   // Warm outer halo
+                 vec3(1.0, 0.9, 0.6) * sunGlowMid * 0.4 +     // Mid glow
+                 vec3(1.0, 0.95, 0.8) * sunGlowInner * 0.8 +  // Inner glow
+                 vec3(1.0, 1.0, 0.95) * sunDisc * 3.0) * sunVisible; // Bright sun disc
     
     // God rays / light shafts effect
     float rayAngle = atan(rayDir.x, rayDir.z);
     float rayNoise = fbm(vec3(rayAngle * 8.0, y * 4.0 + time * 0.02, time * 0.01));
     float godRays = pow(sunDot, 8.0) * rayNoise * 0.15;
     godRays *= smoothstep(0.0, 0.3, y); // Only above horizon
-    skyColor += vec3(1.0, 0.9, 0.7) * godRays;
+    skyColor += vec3(1.0, 0.9, 0.7) * godRays * sunVisible;
+
+    // Stars: sparse hashed cells, only at night and away from the horizon
+    vec3 cell = floor(rayDir * 260.0);
+    float star = step(0.9975, hash(dot(cell, vec3(1.0, 57.0, 113.0))));
+    skyColor += vec3(0.9, 0.92, 1.0) * star * u_Night * smoothstep(0.05, 0.3, y);
     
     // Horizon glow - warm band at horizon
     float horizonGlow = pow(1.0 - abs(y), 12.0);
-    vec3 horizonColor = mix(vec3(0.8, 0.75, 0.65), vec3(1.0, 0.85, 0.6), sunDot * 0.5);
-    skyColor += horizonColor * horizonGlow * 0.2;
+    vec3 horizonColor = mix(u_Horizon, vec3(1.0, 0.85, 0.6), sunDot * 0.5 * sunVisible);
+    skyColor += horizonColor * horizonGlow * 0.2 * (1.0 - 0.7 * u_Night);
     
     // Clouds
     if (y > 0.0) {
@@ -119,7 +129,7 @@ void main() {
         cirrusMask *= smoothstep(0.0, 0.2, y); // Fade near horizon
         
         // Sun-lit cloud color
-        vec3 cirrusColor = mix(vec3(1.0, 0.98, 0.95), vec3(1.0, 0.95, 0.85), sunDot * 0.4);
+        vec3 cirrusColor = mix(vec3(1.0, 0.98, 0.95), vec3(1.0, 0.95, 0.85), sunDot * 0.4) * mix(1.0, 0.18, u_Night);
         skyColor = mix(skyColor, cirrusColor, cirrusMask * 0.4);
         
         // Cumulus clouds (lower, puffy)
@@ -136,6 +146,8 @@ void main() {
         // Sun highlighting on clouds
         cloudColor += vec3(1.0, 0.9, 0.7) * sunDot * 0.15;
         
+        // Clouds darken at night and pick up the horizon tint at dawn and dusk
+        cloudColor = mix(cloudColor, cloudColor * u_Horizon * 1.4, 0.35) * mix(1.0, 0.18, u_Night);
         skyColor = mix(skyColor, cloudColor, cumulusMask * 0.6);
     }
     

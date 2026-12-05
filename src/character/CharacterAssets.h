@@ -26,6 +26,8 @@ enum class ModelType {
 
 const char* GetModelTypeName(ModelType type);
 std::string GetModelPath(ModelType type);
+const char* GetModelId(ModelType type);
+bool FindModelById(const std::string& id, ModelType& type);
 
 
 // Game asset layout, rig conventions, texture sampling, and state names.

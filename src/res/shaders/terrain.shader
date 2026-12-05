@@ -34,7 +34,6 @@ out vec4 FragColor;
 uniform vec3 lightDirection;
 uniform vec3 lightColor;
 uniform vec3 ambientColor;
-uniform vec3 viewPos;
 
 // --- Noise Functions ---
 vec2 hash(vec2 p) {
@@ -58,6 +57,43 @@ float noise(vec2 p) {
 bool isFarmPlot(vec3 col) {
     // Farm plots have low green channel relative to red, and low blue
     return (col.g < 0.4 && col.r > 0.15);
+}
+
+// ---- Shared lighting (same block in terrain, grass, crop, flower, model and water shaders) ----
+uniform vec3 groundAmbient;      // light bounced up from the ground; ambientColor is the sky above
+uniform vec3 fogColor;           // the sky's horizon color
+uniform float fogDensity;
+uniform vec3 viewPos;
+uniform mat4 lightSpace;
+uniform int shadowsOn;
+uniform sampler2DShadow shadowMap;
+
+// 1 = fully lit by the sun, 0 = in shadow. 3x3 hardware-filtered taps give soft edges.
+float SunShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
+    if (shadowsOn == 0) return 1.0;
+    float facing = dot(normal, lightDir);
+    vec4 clip = lightSpace * vec4(worldPos + normal * 0.06, 1.0);
+    vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+    if (p.z >= 1.0 || p.x <= 0.0 || p.y <= 0.0 || p.x >= 1.0 || p.y >= 1.0) return 1.0;
+    float bias = mix(0.0012, 0.0003, clamp(abs(facing), 0.0, 1.0));
+    vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            lit += texture(shadowMap, vec3(p.xy + vec2(x, y) * texel, p.z - bias));
+    lit /= 9.0;
+    // Fade out toward the edge of the shadowed area instead of a hard border.
+    vec2 edge = min(p.xy, 1.0 - p.xy);
+    return mix(1.0, lit, smoothstep(0.0, 0.08, min(edge.x, edge.y)));
+}
+// Sky light from above, ground bounce from below.
+vec3 HemisphereAmbient(vec3 normal) {
+    return mix(groundAmbient, ambientColor, clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
+}
+// Aerial perspective: distant things fade toward the horizon color.
+vec3 ApplyFog(vec3 color, vec3 worldPos) {
+    float d = max(length(worldPos - viewPos) - 35.0, 0.0) * fogDensity;
+    return mix(color, fogColor, 1.0 - exp(-d * d));
 }
 
 void main()
@@ -140,16 +176,17 @@ void main()
         albedo = mix(albedo * 0.9, albedo, gaps);
     }
 
-    // Lighting (no shadows)
-    vec3 ambient = albedo * ambientColor;
-    float diffIntensity = max(dot(N, lightDir), 0.0);
+    // Lighting: hemisphere ambient + sun with shadows
+    float shadow = SunShadow(fragPos, N, lightDir);
+    vec3 ambient = albedo * HemisphereAmbient(N);
+    float diffIntensity = max(dot(N, lightDir), 0.0) * shadow;
     vec3 diffuse = albedo * lightColor * diffIntensity * 0.8;
     
     vec3 halfwayDir = normalize(lightDir + viewDir);
     float specIntensity = pow(max(dot(N, halfwayDir), 0.0), 32.0); 
-    vec3 specular = lightColor * vec3(0.4) * specIntensity;
+    vec3 specular = lightColor * vec3(0.4) * specIntensity * shadow;
 
     vec3 result = ambient + diffuse + specular;
 
-    FragColor = vec4(result, 1.0);
+    FragColor = vec4(ApplyFog(result, fragPos), 1.0);
 }

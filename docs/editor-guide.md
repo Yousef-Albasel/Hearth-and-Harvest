@@ -1,8 +1,9 @@
 # Editor UI: using it and extending it
 
 The editor is a runtime workspace for the existing world. It starts paused, with
-the NPC selected. Scene changes apply immediately and last for the current run.
-This does not add scene serialization, a new farm layout, an ECS, or reflection.
+the NPC selected. Scene changes apply immediately. Use **Scene > Save World** to
+preserve them, and **Load World** to restore them. See the
+[world persistence and agent API guide](world-persistence.md) for the format and API.
 
 ## Everyday controls
 
@@ -22,7 +23,25 @@ Drag panel tabs to rearrange, float or dock them. The initial layout follows the
 reference: Hierarchy left, Inspector right, Scene View center, and Assets,
 Animation and Console tabbed below. Dock positions and sizes persist in
 `build/hearth-editor.ini` when the game is launched from `build`.
-Only the ImGui layout persists; object transforms and lighting do not.
+ImGui layout settings are separate from world snapshots. World snapshots preserve
+object transforms, lighting, farmland, crops, player facing and foliage settings.
+
+Click **Paint farm** in Scene View to add farmland with the mouse. Click or drag
+with **Add farmland** selected; choose **Erase** (or hold Shift) to remove soil
+and crops. A green/red tile highlight previews the brush. Painting pauses the
+simulation; **Done** or Escape leaves paint mode. Separate patches and gaps are
+supported. You can also enable the brush through the Farm Inspector.
+Save through **Scene > Save World** (default `../saves/world.json`, relative to
+the launch directory). Loading pauses the editor and resets NPC behavior to Idle.
+Saves are manual; startup still opens the default world.
+
+Click **Map labels & navigation** to name places and edit navigation data.
+Type a name, choose **Place new label**, then click the ground. Select its marker
+or list entry to rename, move or delete it. Labels preserve their IDs and centers
+in the world save. Under **Navigation tiles**, paint **Blocked**, **Unblock to
+grass**, or **Traversal cost**. Hover a tile to inspect its cost. Blocked prevents
+walking; a higher cost means a more expensive route for a future pathfinder.
+These tools reuse the farm brush and do not reload grass.
 
 The NPC supports translation, yaw rotation and **uniform** scale. Scaling any
 gizmo axis applies a uniform scale because the current character/collision model
@@ -81,10 +100,12 @@ because OpenGL and ImGui use different image origins.
 | `src/editor/EditorContext.h` | Typed shared editor state, panel interface and selectable-object registration |
 | `src/editor/panels/` | Individual windows: hierarchy, inspector, viewport, animation, assets and console |
 | `src/editor/SceneInspectors.cpp` | Register scene objects and their property controls |
+| `src/editor/MapTools.*` | Map label inspector, marker display and click placement |
 | `src/editor/EditorWidgets.h` | Small reusable property widgets |
 | `src/editor/EditorMath.h` | Viewport ray construction and AABB hit testing |
 | `src/ui/GameHUD.*` | First-person farming feedback and controls |
 | `src/player/PlayerInput.*` | First-person movement/look/jump/interact input |
+| `src/persistence/` | Snapshots, validated JSON, file storage, scene restoration and agent queries |
 | `src/NPC/NPC.*` | Public transform, model and preview APIs; owns character behavior and physics |
 | `src/Vendor/RenderTarget.*` | Reusable OpenGL framebuffer resource ownership |
 | `src/Vendor/imgui`, `src/Vendor/ImGuizmo` | Third-party GUI/docking and gizmos |

@@ -1,6 +1,7 @@
 #pragma once
 #include <glm/glm.hpp>
 #include "Grass.h"
+#include "FarmState.h"
 #include "Vendor/Model/Model.h"
 #include <memory>
 
@@ -12,7 +13,9 @@ public:
     FoliageManager();
     ~FoliageManager();
     
-    void Init(Terrain* terrain);
+    void Init(Terrain* terrain, const FoliageSettings& settings = {});
+    void Refresh(Terrain* terrain);
+    void Swap(FoliageManager& other) noexcept;
     
     void Render(const glm::mat4& view, const glm::mat4& projection, 
                 const glm::vec3& cameraPos, const glm::vec3& sunDirection, 
@@ -21,6 +24,7 @@ public:
     
     void SetGrassDensity(float d);
     GrassManager* GetGrassManager() { return grassManager; }
+    const GrassManager* GetGrassManager() const { return grassManager; }
 
 private:
     struct FlowerAsset {
@@ -32,8 +36,11 @@ private:
         unsigned asset;
         glm::vec3 position;
         glm::mat4 transform;
+        float radius = 0;
+        bool visible = true;
     };
-    void InitFlowers(Terrain* terrain);
+    void InitFlowers(Terrain* terrain, const FoliageSettings& settings);
+    void GenerateFlowers(Terrain* terrain, const FoliageSettings& settings);
     std::vector<FlowerAsset> flowerAssets;
     std::vector<FlowerInstance> flowers;
     std::unique_ptr<Shader> flowerShader;

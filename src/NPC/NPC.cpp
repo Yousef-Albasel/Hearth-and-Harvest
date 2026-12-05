@@ -1,8 +1,11 @@
+#include <cstdio>
 #include "NPC.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <glm/gtc/constants.hpp>
 #include "environment/Farm.h"
+#include "JobPlanner.h"
 
 NPC::NPC() 
     : worldPosition(0.0f, 0.0f, 0.0f),
@@ -11,8 +14,7 @@ NPC::NPC()
       aabbSize(0.8f, 2.5f, 0.6f),
       sm(CharacterState::Idle),
       currentModelType(ModelType::Peasant1),
-      modelScale(1.0f),
-      useModel(true)
+      modelScale(1.0f)
 {
     physics.mass = 70.0f;
     physics.useGravity = true;
@@ -28,12 +30,16 @@ NPC::~NPC() {
     skeleton.Cleanup();
 }
 
-void NPC::Init() {
+void NPC::Init(ModelType type) {
     skeleton.Init();
     UpdateAABB();
+    LoadModel(type);
+}
 
-    // Load default model
-    LoadModel(currentModelType);
+void NPC::Init(ModelType type, std::unique_ptr<CharacterModel> loadedModel) {
+    skeleton.Init();
+    RestoreModel(type, std::move(loadedModel));
+    UpdateAABB();
 }
 
 void NPC::LoadModel(ModelType type) {
@@ -47,15 +53,22 @@ void NPC::LoadModel(ModelType type) {
         if (modelHeight > 0.001f) {
             modelScale = 2.5f / modelHeight;
         }
-        useModel = true;
         if (!previewAnimation.empty() && !characterModel->HasAnimation(previewAnimation)) previewAnimation.clear();
         std::cout << "[NPC] Loaded model: " << GetModelTypeName(type)
                   << " (scale: " << modelScale << ")" << std::endl;
     } else {
         std::cerr << "[NPC] Failed to load model, falling back to skeleton" << std::endl;
         characterModel.reset();
-        useModel = false;
     }
+}
+
+// The clip for a state, or a stand-in clip the model has (UsingTool -> Plant). Without either,
+// the bind pose plus procedural rotations is drawn, which looks like a T-pose.
+std::string NPC::StateClip(CharacterState state) const {
+    const std::string clip = GetCharacterStateClip(state);
+    if (!characterModel || characterModel->HasAnimation(clip)) return clip;
+    if (state == CharacterState::UsingTool && characterModel->HasAnimation("Plant")) return "Plant";
+    return clip;
 }
 
 void NPC::Update(float dt) {
@@ -72,7 +85,7 @@ void NPC::Update(float dt) {
     float blendOld = sm.GetInverseBlend();
 
     const auto hasClip = [this](CharacterState state) {
-        return useModel && characterModel && characterModel->HasAnimation(GetCharacterStateClip(state));
+        return characterModel && characterModel->HasAnimation(StateClip(state));
     };
     if (!hasClip(sm.current)) animations[sm.current]->Apply(skeleton, animationTime, blendNew);
     if (sm.isTransitioning && !hasClip(sm.previous))
@@ -87,11 +100,12 @@ void NPC::Update(float dt) {
 
 
 void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection) {
+    if (hidden) return; // asleep indoors
     shader.Bind();
     shader.SetUniformMat4f("view", view);
     shader.SetUniformMat4f("projection", projection);
     
-    if (useModel && characterModel) {
+    if (characterModel) {
         glm::vec3 renderPos = worldPosition;
         renderPos.y -= GetGroundOffset();
         glm::mat4 transform = glm::translate(glm::mat4(1.0f), renderPos);
@@ -104,8 +118,8 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
 
         const bool preview = !previewAnimation.empty() && characterModel->HasAnimation(previewAnimation);
         vendor::AnimationPlayback playback;
-        playback.clip = preview ? previewAnimation : GetCharacterStateClip(sm.current);
-        playback.previousClip = !preview && sm.isTransitioning ? GetCharacterStateClip(sm.previous) : "";
+        playback.clip = preview ? previewAnimation : StateClip(sm.current);
+        playback.previousClip = !preview && sm.isTransitioning ? StateClip(sm.previous) : "";
         playback.timeSeconds = preview ? previewTime : animationTime;
         playback.previousTimeSeconds = animationTime;
         playback.blend = preview ? 1.0f : sm.GetBlend();
@@ -177,57 +191,173 @@ void NPC::Move(const glm::vec3& targetPosition, float speed, float dt)
         (1.0f - expf(-rotationSpeed * dt));
 }
 
-void NPC::Plant(Farm* farm, const glm::vec3& targetPosition, float speed, float dt) {
-    glm::vec3 direction = targetPosition - worldPosition;
-    direction.y = 0.0f;
-    
-    if (glm::length(direction) > 0.1f) {
-        Move(targetPosition, speed, dt);
-    } else {
-        if (sm.current != CharacterState::UsingTool) {
-            sm.ChangeState(CharacterState::UsingTool, 0.15f);
-            if (farm) farm->Interact(targetPosition.x, targetPosition.z);
-        }
-    }
-}
-
-void NPC::Water(Farm* farm, const glm::vec3& targetPosition, float speed, float dt) {
-    glm::vec3 direction = targetPosition - worldPosition;
-    direction.y = 0.0f;
-    
-    if (glm::length(direction) > 0.1f) {
-        Move(targetPosition, speed, dt);
-    } else {
-        if (sm.current != CharacterState::UsingTool) {
-            sm.ChangeState(CharacterState::UsingTool, 0.15f);
-            if (farm) farm->Interact(targetPosition.x, targetPosition.z);
-            
-        }
-    }
-}
-
-void NPC::Harvest(Farm* farm, const glm::vec3& targetPosition, float speed, float dt) {
-    glm::vec3 direction = targetPosition - worldPosition;
-    direction.y = 0.0f;
-    
-    if (glm::length(direction) > 0.1f) {
-        Move(targetPosition, speed, dt);
-    } else {
-        if (sm.current != CharacterState::UsingTool) {
-            sm.ChangeState(CharacterState::UsingTool, 0.15f);
-            if (farm) farm->Interact(targetPosition.x, targetPosition.z);
-            
-        }
-    }
-}
-
 void NPC::Idle() {
     previewAnimation.clear();
     sm.ChangeState(CharacterState::Idle, 0.25f);
 }
 
-void NPC::Wander(const glm::vec3& targetPosition, float speed, float dt) {
-    Move(targetPosition, speed, dt);
+void NPC::ClearJobs() {
+    jobs.clear();
+    activityHours = 0;
+    hidden = false;
+    route.clear(); routeX = routeZ = -1;
+    workTimer = 0;
+    planTimer = 0;
+    Idle();
+}
+
+void NPC::FailJob(const std::string& reason) {
+    route.clear(); routeX = routeZ = -1;
+    if (jobs.empty()) return;
+    lastJobResult = std::string(JobName(jobs.front().type)) + " failed: " + reason;
+    jobs.pop_front();
+    Idle();
+}
+
+bool NPC::ReadyToPlan(float dt) {
+    if (IsBusy()) { planTimer = 1.0f; return false; }
+    planTimer -= dt;
+    if (planTimer > 0) return false;
+    planTimer = 1.0f; // re-check the field once a second while idle
+    return true;
+}
+
+bool NPC::Holds(JobType type) const {
+    if (activityHours > 0 && activity.type == type) return true;
+    return std::any_of(jobs.begin(), jobs.end(), [&](const Job& job) { return job.type == type; });
+}
+
+std::string NPC::CurrentJobText() const {
+    char text[96];
+    if (activityHours > 0) {
+        std::snprintf(text, sizeof text, "%s (%.1f h left)", JobName(activity.type), activityHours);
+        return text;
+    }
+    if (workTimer > 0) return "Working";
+    if (jobs.empty()) return "Idle";
+    const Job& job = jobs.front();
+    if (IsActivity(job.type)) return std::string("Walking: ") + JobName(job.type);
+    std::snprintf(text, sizeof text, "%s tile (%d, %d)", JobName(job.type), job.x, job.z);
+    return text;
+}
+
+void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
+    hoursSinceWell += gameHours;
+    if (activityHours > 0) {
+        activityHours -= gameHours;
+        if (activityHours <= 0) {
+            activityHours = 0;
+            if (hidden) lastJobResult = "Woke up";
+            if (activity.type == JobType::VisitTavern) {
+                const int paid = std::min(activity.price, traits.money);
+                traits.money -= paid;
+                tavernPayment += paid;
+                lastJobResult = "Paid " + std::to_string(paid) + " coins at the tavern";
+            }
+            hidden = false;
+            Idle();
+        }
+        return;
+    }
+    if (workTimer > 0) {
+        workTimer -= dt;
+        if (workTimer <= 0) { workTimer = 0; Idle(); }
+        return;
+    }
+    if (jobs.empty()) return;
+    const Job job = jobs.front();
+    glm::vec3 target = job.spot != glm::vec3(0) ? job.spot : TileCenter(farm, job.x, job.z);
+    target.y = worldPosition.y;
+    glm::vec3 offset = target - worldPosition;
+    offset.y = 0;
+    if (glm::length(offset) > 0.1f) {
+        if (route.empty() || routeX != job.x || routeZ != job.z) {
+            route = farm.FindPath(worldPosition, target, .3f * worldScale);
+            routeX = job.x; routeZ = job.z;
+            if (route.empty()) { routeX = routeZ = -1; FailJob("no path"); return; }
+        }
+        glm::vec3 waypoint = route.front(); waypoint.y = worldPosition.y;
+        if (route.size() > 1 && glm::length(glm::vec2(waypoint.x - worldPosition.x, waypoint.z - worldPosition.z)) < .15f) {
+            route.erase(route.begin());
+            waypoint = route.front(); waypoint.y = worldPosition.y;
+        }
+        Move(waypoint, moveSpeed, dt);
+        return;
+    }
+    route.clear(); routeX = routeZ = -1;
+
+    jobs.pop_front();
+    if (IsActivity(job.type)) {
+        // Face the place, then stay for the job's hours. Drawing water and storing crops use the tool clip.
+        const glm::vec3 d = job.lookAt - worldPosition;
+        if (d.x * d.x + d.z * d.z > 1e-4f) SetTransform(worldPosition, std::atan2(d.x, d.z), worldScale);
+        activity = job;
+        activityHours = job.endHour >= 0 ? std::fmod(job.endHour - hourOfDay + 24.0f, 24.0f) : job.hours;
+        if (activityHours > 12) activityHours = .05f; // arrived after the end hour (no activity lasts 12 h)
+        hidden = job.type == JobType::Sleep;
+        lastJobResult = JobName(job.type);
+        if (job.type == JobType::VisitWell) hoursSinceWell = 0;
+        if (job.type == JobType::Store) {
+            lastJobResult = "Stored " + std::to_string(traits.numCrops) + " crops at the barn";
+            storedCrops += traits.numCrops;
+            traits.numCrops = 0;
+        }
+        if (job.type == JobType::FetchCrops) {
+            lastJobResult = "Took " + std::to_string(storedCrops) + " crops from the barn";
+            traits.numCrops += storedCrops;
+            storedCrops = 0;
+        }
+        if (job.type == JobType::SellCrops) {
+            const int sold = traits.numCrops;
+            traits.money += sold * job.price;
+            traits.numCrops = 0;
+            lastJobResult = "Sold " + std::to_string(sold) + " crops for " + std::to_string(sold * job.price) + " coins";
+        }
+        if (job.type == JobType::BuySeeds) {
+            const int bought = job.price > 0 ? std::min(job.count, traits.money / job.price) : job.count;
+            traits.money -= bought * job.price;
+            traits.seeds += bought;
+            lastJobResult = "Bought " + std::to_string(bought) + " seeds for " + std::to_string(bought * job.price) + " coins";
+        }
+        if (job.type == JobType::VisitWell || job.type == JobType::Store || job.type == JobType::FetchCrops) {
+            previewAnimation.clear();
+            sm.ChangeState(CharacterState::UsingTool, 0.15f);
+        } else Idle();
+        return;
+    }
+    if (!DoJob(farm, job)) { Idle(); return; }
+    previewAnimation.clear();
+    sm.ChangeState(CharacterState::UsingTool, 0.15f);
+    workTimer = 1.5f;
+}
+
+// Recheck the tile on arrival; it may have changed since the job was planned.
+bool NPC::DoJob(Farm& farm, const Job& job) {
+    const glm::vec3 c = TileCenter(farm, job.x, job.z);
+    const TileType type = farm.GetTileTypeAt(c.x, c.z);
+    bool valid = false;
+    switch (job.type) {
+    case JobType::Water: valid = type == TileType::Seeded || type == TileType::Growing; break;
+    case JobType::Harvest: valid = type == TileType::Grown; break;
+    case JobType::Clear: valid = type == TileType::Withered; break;
+    case JobType::Plant: valid = type == TileType::Plot && traits.seeds > 0; break;
+    case JobType::Till: valid = type == TileType::Grass && traits.farm.Contains(job.x, job.z); break;
+    default: break;
+    }
+    const std::string name = JobName(job.type);
+    if (job.type == JobType::Till) {
+        if (!valid || !farm.SetTile(job.x, job.z, TileType::Plot)) { lastJobResult = name + " skipped: tile changed"; return false; }
+        lastJobResult = name + " done at (" + std::to_string(job.x) + ", " + std::to_string(job.z) + ")";
+        return true;
+    }
+    if (!valid || !farm.Interact(c.x, c.z).success) {
+        lastJobResult = name + " skipped: tile changed";
+        return false;
+    }
+    if (job.type == JobType::Harvest && traits.numCrops < std::numeric_limits<int>::max()) ++traits.numCrops;
+    if (job.type == JobType::Plant) --traits.seeds;
+    lastJobResult = name + " done at (" + std::to_string(job.x) + ", " + std::to_string(job.z) + ")";
+    return true;
 }
 
 void NPC::SetTransform(glm::vec3 position, float yaw, float scale) {
@@ -236,6 +366,15 @@ void NPC::SetTransform(glm::vec3 position, float yaw, float scale) {
     worldScale = std::clamp(scale, 0.1f, 5.0f);
     physics.velocity = glm::vec3(0);
     UpdateAABB();
+}
+void NPC::RestoreModel(ModelType type, std::unique_ptr<CharacterModel> loadedModel) noexcept {
+    characterModel=std::move(loadedModel); currentModelType=type;
+    const float height=characterModel->GetModelHeight();
+    modelScale=height>.001f ? 2.5f/height : 1;
+    physics=PhysicsComponent{}; physics.mass=70; physics.useGravity=true;
+    sm=StateMachine(CharacterState::Idle); animationTime=0;
+    previewAnimation.clear(); previewTime=0; previewSpeed=1; previewLoop=true; previewPaused=false;
+    skeleton.ResetPose();
 }
 void NPC::ResolveGround(Farm& farm) {
     farm.ResolveTerrainCollision(worldPosition, physics, GetGroundOffset());

@@ -48,6 +48,9 @@ public:
     void SetTexture(std::shared_ptr<Texture> texture);
     void BindTexture(unsigned int slot = 0) const;
     void Render(Shader& shader, const glm::mat4& worldTransform) const;
+    // Draws one static (unskinned) copy per transform; sets each mesh's material once.
+    // Much cheaper than calling Render per copy when a model is placed many times (trees, fences).
+    void RenderMany(Shader& shader, const std::vector<glm::mat4>& worldTransforms) const;
     void RenderWithBones(Shader& shader, const glm::mat4& worldTransform,
         const std::vector<glm::mat4>& boneTransforms) const;
     void Cleanup();
