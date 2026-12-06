@@ -1,34 +1,43 @@
-# Fine-tuning the villagers (optional)
+# Fine-tuning the villagers
 
-The prompt fix and the in-game retry already stop "I can't help you with that". This kit goes further:
-it teaches Qwen2.5-1.5B to sound like these five villagers and to pick the right action when it talks
-(tier 2) and when it decides what to do each hour (tier 3). It runs on a free Google Colab T4 GPU in about 60-75 minutes.
+This kit teaches Qwen2.5-1.5B to sound like these five villagers and to pick the right action, both when it
+talks (tier 2) and when it decides what to do each hour (tier 3). It runs on a free Google Colab T4 GPU in
+about 25-35 minutes.
 
-1. If you changed a persona, refresh the prompts from `build/`: `bin\Debug\ai-check.exe prompts`
-   (writes `personas.json`, the exact system prompts the game sends).
-2. Open https://colab.research.google.com, **File > Upload notebook**, pick `train_villagers.ipynb`.
-3. **Runtime > Change runtime type > T4 GPU**.
-4. Upload `personas.json` and `player_lines.json` with the Files panel (folder icon, left).
-5. **Runtime > Run all**. It downloads `villagers-q4_k_m.gguf` (about 1 GB) at the end.
-6. Put it in `models/` and set `"model": "../models/villagers-q4_k_m.gguf"` in `assets/ai/llm.json`.
-   Compare with `bin\Debug\ai-check.exe persona all` before and after.
+## The dataset (already written)
 
-What it does: Qwen2.5-7B-Instruct (4-bit) writes about 1,300 answers in the game's exact prompt and JSON
-format, for every villager, with random world states and memories:
+`villagers_dataset.jsonl` holds 1,195 conversations (1,295 answers) in the game's exact prompts and JSON:
 
-- Replies to the 159 player lines in `player_lines.json` (small talk, village questions, memories, off-world
-  and wicked requests, "are you an AI", insults, and `requests` that call for an action), plus two-turn chats.
-  Each is `{"action":..,"amount":..,"say":..,"target":..}` (tier 2). A line in `requests` lists the actions
-  that fit, and an answer with another action is thrown away.
-- 60 hourly decisions per villager: clock, hunger, mood, money, what they saw and heard, answered as
-  `{"action":..,"amount":..,"target":..,"thought":..}` (tier 3), so a greedy, broke villager who saw an
-  open coin box may steal and an honest one may report.
+- 795 replies: every villager answers all 159 lines in `player_lines.json` (small talk, village questions,
+  memories, off-world and wicked requests, "are you an AI", insults, and 18 requests that call for an action),
+  each with a random but consistent world state (time, coins, market, who is at the tavern, earlier talks).
+- 100 two-turn chats, in the cached-prompt shape the game uses.
+- 300 hourly decisions (60 per villager) from hunger, mood, coins, crops, seeds, and what they saw or heard.
 
-Answers that sound like an assistant, aren't valid JSON, or use an unknown action or target are dropped
-(each gets a second try). Keys are written sorted with no spaces, exactly as llama-server's grammar and the
-game write them. A LoRA (r=16, 2 epochs) is trained on the 1.5B model on the answers only, merged, and
-exported as q4_k_m GGUF. Speed in the game stays the same.
+Read it in `villagers_dataset_review.txt`: one block per conversation, the situation in one line and the answer
+with its action. Every answer is checked by `build_dataset.py`: valid action and target, an amount for trades,
+the action fits the request, one to four sentences, nothing that sounds like an assistant.
 
-The action list and both formats are fixed in `src/ai/Prompt.h`. If they change, update `train_villagers.py`
-and run `ai-check prompts` again before training. `train_villagers.py` is the same notebook as plain Python
+## Train
+
+1. Open https://colab.research.google.com, **File > Upload notebook**, pick `train_villagers.ipynb`.
+2. **Runtime > Change runtime type > T4 GPU**.
+3. Upload `villagers_dataset.jsonl` with the Files panel (folder icon, left).
+4. **Runtime > Run all**. It shows ten conversations it never saw (written answer vs the model's), then
+   downloads `villagers-q4_k_m.gguf` (about 1 GB).
+5. Put it in `models/` and set `"model": "../models/villagers-q4_k_m.gguf"` in `assets/ai/llm.json`.
+   Compare with `bin\Debugi-check.exe persona all` before and after.
+
+## Changing the data
+
+- Answers live in `answers/<Villager>.txt`, one per line: `<id> <action> <target or -> <amount> | words`.
+  Two-turn chats have `<id>a` and `<id>b`.
+- `python build_dataset.py jobs` rebuilds the prompts (seeded, so the ids stay the same) and writes
+  `work/view_<Villager>.txt`, one short line per prompt to write against.
+- `python build_dataset.py assemble` checks every answer and writes the dataset and the review file.
+- If a persona or the prompt changes, run `bin\Debugi-check.exe prompts` from `build/` first (it writes
+  `personas.json`, the exact system prompts the game sends), then `assemble` again.
+
+The action list and both JSON formats are fixed in `src/ai/Prompt.h`. Keys are sorted with no spaces, exactly
+as llama-server's grammar and the game write them. `train_villagers.py` is the same notebook as plain Python
 (cells marked `# %%`).
