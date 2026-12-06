@@ -1,0 +1,23 @@
+{
+  "_comment": "Local language model for villager conversations. Paths are relative to build/ (where the game runs). See docs/llm-villagers.md.",
+  "servers": [
+    "../tools/llama/llama-server.exe"
+  ],
+  "model": "../models/qwen2.5-1.5b-instruct-q4_k_m-00001-of-00001.gguf",
+  "modelDir": "../models",
+  "logFile": "../saves/llama-server.log",
+  "port": 8089,
+  "gpuLayers": 99,
+  "slots": 6,
+  "contextPerSlot": 2048,
+  "maxTokens": 64,
+  "temperature": 0.7,
+  "embedding": {
+    "_comment": "Sentence vectors for memory recall (all-MiniLM-L6-v2). Runs in its own small server.",
+    "model": "../models/embed/all-MiniLM-L6-v2-Q8_0.gguf",
+    "modelDir": "../models/embed",
+    "logFile": "../saves/llama-embed.log",
+    "port": 8090,
+    "gpuLayers": 99
+  }
+}

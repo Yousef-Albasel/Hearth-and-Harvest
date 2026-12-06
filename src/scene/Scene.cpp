@@ -330,6 +330,7 @@ void Scene::Init() {
     const auto start=village.playerStart;
     player.Restore({start.x, farm.GetHeightAt(start.x, start.z), start.z}, {village.playerYaw, 0});
     player.Update(0, farm.GetHeightAt(start.x, start.z));
+    dialogue.Init(*this); // village.db and the language model (starts in the background)
     Log("Scene ready. F1 opens the editor.");
 }
 // Player and NPCs gently push each other apart (NPCs asleep indoors don't count),
@@ -417,6 +418,14 @@ static void PlanNPC(Scene& scene, size_t index) {
 }
 void Scene::Update(float dt, bool updatePlayer) {
     dt = std::clamp(dt, 0.0f, 0.1f);
+    dialogue.Update(*this);
+    if (dialogue.IsOpen()) {
+        // The conversation ends when the player walks off or the villager goes indoors.
+        const NPC* partner = FindNPC(dialogue.TalkingTo());
+        if (!partner || partner->IsHidden() ||
+            glm::length(glm::vec2(partner->GetPosition().x - player.GetPosition().x, partner->GetPosition().z - player.GetPosition().z)) > talkReach + 2.5f)
+            dialogue.Close(*this);
+    }
     time += dt;
     const double hours = clock.Advance(dt); // elapsed game hours this frame
     sky.Update(dt); // cloud animation stays in real seconds
@@ -442,9 +451,11 @@ void Scene::Update(float dt, bool updatePlayer) {
     for (auto& npcPtr : npcs) {
         NPC& npc=*npcPtr;
         const size_t index=&npcPtr-npcs.data();
-        if (npc.ReadyToPlan(dt)) PlanNPC(*this, index);
+        const bool listening = dialogue.IsOpen() && dialogue.TalkingTo() == npc.GetId();
+        if (!listening && npc.ReadyToPlan(dt)) PlanNPC(*this, index);
         const auto previousPosition=npc.GetPosition();
-        npc.UpdateJobs(farm, dt, float(hours), float(clock.HourOfDay()));
+        if (listening) npc.Listen(player.GetPosition(), dt);
+        else npc.UpdateJobs(farm, dt, float(hours), float(clock.HourOfDay()));
         auto moved=npc.GetPosition();
         const glm::vec2 intended{moved.x-previousPosition.x,moved.z-previousPosition.z};
         if(intended!=glm::vec2(0) && !npc.IsHidden()) {
@@ -529,7 +540,7 @@ std::string Scene::TradeHint() const {
     if (!economy.MarketOpen(clock.HourOfDay()) || !merchant)
         return "Market closed (opens " + Hour(economy.marketOpen) + ")";
     const std::string& name = merchant->GetTraits().name;
-    if (PlayerNearMerchant() && MerchantAtStall()) return "[E] Trade with " + name;
+    if (PlayerNearMerchant() && MerchantAtStall()) return "[E] Trade with " + name + "   [T] Talk";
     if (FlatDistance(merchant->GetPosition(), player.GetPosition()) < 8) return "Walk up to " + name + " to trade";
     return name + " is at the other stall";
 }
@@ -560,6 +571,7 @@ void Scene::Interact() {
     };
     // The merchant comes first, so E at the market never tills or plants by accident.
     if (PlayerNearMerchant() && MerchantAtStall()) { tradeOpen = !tradeOpen; return; }
+    if (NPC* npc = TalkTarget(false)) { dialogue.Open(*this, *npc); return; }
     if (PlayerAtMarket()) { say(TradeHint()); return; }
     const TileType before = farm.GetTileTypeAt(p.x, p.z);
     if (before == TileType::Plot && farm.IsOnFarmPlot(p.x, p.z) && purse.seeds <= 0) {
@@ -570,6 +582,33 @@ void Scene::Interact() {
     if (result.success && before == TileType::Plot) --purse.seeds;
     if (result.success && before == TileType::Grown) ++purse.crops;
     if (!result.message.empty()) say(result.message);
+}
+NPC* Scene::TalkTarget(bool includeMerchant) {
+    const auto p = player.GetPosition();
+    const float yaw = glm::radians(player.GetLookAngles().x);
+    const glm::vec2 forward(std::cos(yaw), std::sin(yaw));
+    NPC* best = nullptr;
+    float bestScore = 1e9f;
+    for (auto& npc : npcs) {
+        if (npc->IsHidden() || (!includeMerchant && npc->GetTraits().IsMerchant())) continue;
+        const glm::vec2 d(npc->GetPosition().x - p.x, npc->GetPosition().z - p.z);
+        const float distance = glm::length(d);
+        if (distance > talkReach) continue;
+        const float facing = distance > .01f ? glm::dot(d / distance, forward) : 1.0f;
+        if (facing < .2f && distance > 1.0f) continue; // behind the player
+        const float score = distance - facing;           // close and in front wins
+        if (score < bestScore) { bestScore = score; best = npc.get(); }
+    }
+    return best;
+}
+void Scene::Talk() {
+    if (dialogue.IsOpen()) return;
+    if (NPC* npc = TalkTarget(true)) { tradeOpen = false; dialogue.Open(*this, *npc); }
+}
+std::string Scene::TalkHint() {
+    if (dialogue.IsOpen() || tradeOpen) return "";
+    if (NPC* npc = TalkTarget(false)) return "[E] Talk to " + npc->GetTraits().name;
+    return "";
 }
 void Scene::Log(const std::string& message) {
     std::cout << "[Scene] " << message << std::endl; // also in the editor Console

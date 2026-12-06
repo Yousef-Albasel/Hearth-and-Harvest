@@ -17,6 +17,10 @@ struct NPCTraits {
     FarmPlot farm;
     std::string role = "farmer";   // "farmer" (gets a farmstead), "tavern_keeper" or "merchant" (no farm)
     std::string leisure = "plaza"; // favourite evening: "plaza", "tavern" or "home"
+    // Character for the language model (optional in the persona file). Each 0..1.
+    struct Personality { float greed = .3f, honesty = .7f, friendliness = .6f, courage = .5f; } personality;
+    std::string backstory;         // a few sentences of history the villager can talk about
+    std::string speech;            // how they talk: "short and gruff", "warm, uses farm sayings"...
     bool IsFarmer() const { return role == "farmer"; }
     bool IsKeeper() const { return role == "tavern_keeper"; }
     bool IsMerchant() const { return role == "merchant"; }
@@ -28,7 +32,8 @@ struct NPCTraits {
             farm.x >= 0 && farm.z >= 0 && farm.width >= 0 && farm.height >= 0 &&
             farm.width <= 128 && farm.height <= 128 &&
             (role == "farmer" || role == "tavern_keeper" || role == "merchant") &&
-            (leisure == "plaza" || leisure == "tavern" || leisure == "home");
+            (leisure == "plaza" || leisure == "tavern" || leisure == "home") &&
+            backstory.size() <= 2048 && speech.size() <= 256;
     }
 };
 

@@ -5,5 +5,13 @@
   "numCrops": 0,
   "seeds": 10,
   "leisure": "plaza",
-  "model": "peasant_1"
+  "model": "peasant_1",
+  "traits": {
+    "greed": 0.15,
+    "honesty": 0.9,
+    "friendliness": 0.75,
+    "courage": 0.45
+  },
+  "backstory": "Mara was born in this village and took over her mother's field ten years ago. She lost a whole harvest to drought once and has watered early ever since. She trusts slowly but never forgets a kindness.",
+  "speech": "calm and kind, short sentences, often mentions her seedlings or the weather"
 }

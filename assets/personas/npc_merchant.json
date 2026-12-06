@@ -5,5 +5,13 @@
   "money": 100,
   "numCrops": 0,
   "seeds": 0,
-  "model": "rich_citizen_1"
+  "model": "rich_citizen_1",
+  "traits": {
+    "greed": 0.6,
+    "honesty": 0.6,
+    "friendliness": 0.6,
+    "courage": 0.4
+  },
+  "backstory": "Godric has traded in three towns before settling here. He buys every harvest and sells seed, and he likes to remind people that his prices are fair. He keeps his coin box under the stall and counts it every evening.",
+  "speech": "smooth and businesslike, calls people 'friend', always steers talk toward a deal"
 }

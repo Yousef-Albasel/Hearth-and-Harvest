@@ -153,6 +153,8 @@ class NPC{
         // Actions
         void Move(const glm::vec3& targetPosition, float speed, float dt);
         void Idle();
+        // Conversation: stand still (or stay seated) and turn toward the speaker. Jobs wait meanwhile.
+        void Listen(const glm::vec3& speaker, float dt);
 
     private:
         std::string StateClip(CharacterState state) const;

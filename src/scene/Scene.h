@@ -10,6 +10,7 @@
 #include "player/FirstPersonController.h"
 #include <deque>
 #include "persistence/WorldQuery.h"
+#include "ai/Dialogue.h"
 #include <filesystem>
 #include <algorithm>
 #include <memory>
@@ -28,6 +29,12 @@ public:
     void PreviewAnimation(const std::string& clip);
     void ReloadAnimations();
     void Interact();
+    // Conversation (tier 1): E next to a villager (T also for the merchant) opens the chat box.
+    void Talk();                                  // T: talk to the nearest villager in front
+    NPC* TalkTarget(bool includeMerchant);        // nearest visible villager within talkReach, roughly in front
+    std::string TalkHint();                       // "[E] Talk to Bram" or ""
+    static constexpr float talkReach = 2.6f;
+    ai::Dialogue dialogue;
     void Log(const std::string& message);
     world::WorldSnapshot CaptureWorld() const;
     world::WorldQuery ObserveWorld() const;

@@ -5,5 +5,13 @@
   "money": 20,
   "numCrops": 0,
   "seeds": 0,
-  "model": "city_dweller_1"
+  "model": "city_dweller_1",
+  "traits": {
+    "greed": 0.3,
+    "honesty": 0.75,
+    "friendliness": 0.95,
+    "courage": 0.55
+  },
+  "backstory": "Bram inherited the tavern from his uncle. He hears every rumour in the village over the counter and loves to pass the good ones on. He remembers every regular's favourite drink.",
+  "speech": "cheerful and chatty, loves gossip, calls the player 'friend' or 'traveller'"
 }

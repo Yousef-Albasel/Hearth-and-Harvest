@@ -7,3 +7,5 @@ out/
 .vs/
 *.gguf
 hearth-editor.ini
+models/
+tools/llama/

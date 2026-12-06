@@ -6,7 +6,10 @@
 
 inline void to_json(nlohmann::json& j, const NPCTraits& t) {
     j = {{"name",t.name},{"persona",t.persona},{"money",t.money},{"numCrops",t.numCrops},{"seeds",t.seeds},
-        {"model",t.model},{"role",t.role},{"leisure",t.leisure},{"farm",{{"x",t.farm.x},{"z",t.farm.z},{"width",t.farm.width},{"height",t.farm.height}}}};
+        {"model",t.model},{"role",t.role},{"leisure",t.leisure},{"farm",{{"x",t.farm.x},{"z",t.farm.z},{"width",t.farm.width},{"height",t.farm.height}}},
+        {"traits",{{"greed",t.personality.greed},{"honesty",t.personality.honesty},{"friendliness",t.personality.friendliness},{"courage",t.personality.courage}}}};
+    if(!t.backstory.empty()) j["backstory"]=t.backstory;
+    if(!t.speech.empty()) j["speech"]=t.speech;
 }
 // name and persona are required; every other field falls back to its default.
 inline void from_json(const nlohmann::json& j, NPCTraits& t) {
@@ -30,6 +33,20 @@ inline void from_json(const nlohmann::json& j, NPCTraits& t) {
         const auto& f = j.at("farm");
         parsed.farm = {count(f,"x",0), count(f,"z",0), count(f,"width",0), count(f,"height",0)};
     }
+    if(j.contains("traits")) {
+        const auto& p = j.at("traits");
+        const auto unit = [&](const char* field, float fallback) {
+            if(!p.contains(field)) return fallback;
+            const auto& v = p.at(field);
+            if(!v.is_number() || v.get<double>() < 0 || v.get<double>() > 1)
+                throw std::invalid_argument(std::string("traits.") + field + " must be a number from 0 to 1");
+            return v.get<float>();
+        };
+        parsed.personality = {unit("greed", parsed.personality.greed), unit("honesty", parsed.personality.honesty),
+            unit("friendliness", parsed.personality.friendliness), unit("courage", parsed.personality.courage)};
+    }
+    parsed.backstory = j.value("backstory", parsed.backstory);
+    parsed.speech = j.value("speech", parsed.speech);
     if(!parsed.Valid()) throw std::invalid_argument("NPC needs a name (1-128 bytes), persona (1-2048 bytes), a model id, a valid farm, role farmer|tavern_keeper|merchant and leisure plaza|tavern|home");
     t = std::move(parsed);
 }

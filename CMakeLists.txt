@@ -38,9 +38,27 @@ set(WORLD_DATA_SOURCES
 add_library(WorldData STATIC ${WORLD_DATA_SOURCES})
 target_include_directories(WorldData PUBLIC src dep)
 
+# SQLite (amalgamation in dep/sqlite) for the villagers' memories: saves/village.db.
+add_library(VillageSQLite STATIC "${CMAKE_CURRENT_SOURCE_DIR}/dep/sqlite/sqlite3.c")
+target_compile_definitions(VillageSQLite PUBLIC SQLITE_ENABLE_FTS5 SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0)
+target_include_directories(VillageSQLite PUBLIC dep)
+
+# The villagers' mind without the game: village.db access and the llama-server client.
+set(VILLAGE_MIND_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ai/VillageDB.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ai/LlmClient.cpp")
+add_library(VillageMind STATIC ${VILLAGE_MIND_SOURCES})
+target_include_directories(VillageMind PUBLIC src dep)
+target_link_libraries(VillageMind PUBLIC VillageSQLite winhttp)
+
+# Console check: talks to the model and exercises village.db (build/bin/Debug/ai-check.exe, run from build).
+add_executable(ai-check tools/ai_check.cpp)
+target_link_libraries(ai-check PRIVATE VillageMind)
+set_target_properties(ai-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp")
-list(REMOVE_ITEM SOURCES ${MODEL_RUNTIME_SOURCES} ${WORLD_DATA_SOURCES})
+list(REMOVE_ITEM SOURCES ${MODEL_RUNTIME_SOURCES} ${WORLD_DATA_SOURCES} ${VILLAGE_MIND_SOURCES})
 
 # Share the actual scene/editor implementation with the hidden-window integration checks.
 list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/Application.cpp")
@@ -69,7 +87,7 @@ set(GLEW_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/glew/lib/Release/Win32/glew32s.lib
 set(ASSIMP_LIB "${CMAKE_CURRENT_SOURCE_DIR}/dep/Assimp/lib/Release/assimp-vc143-mt.lib")
 
 target_link_libraries(ModelRuntime PUBLIC ${GLFW3_LIB} ${GLEW_LIB} ${ASSIMP_LIB} opengl32 User32 Gdi32 Shell32)
-target_link_libraries(GameRuntime PUBLIC ModelRuntime WorldData)
+target_link_libraries(GameRuntime PUBLIC ModelRuntime WorldData VillageMind)
 target_link_libraries(${PROJECT_NAME} PRIVATE GameRuntime)
 
 # Copy Assimp DLL to output directory

@@ -6,6 +6,13 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
     double x, y; glfwGetCursorPos(window, &x, &y);
     const bool jump = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
     const bool interact = glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS;
+    const bool talk = glfwGetKey(window, GLFW_KEY_T) == GLFW_PRESS;
+    // While the chat box is open the keyboard types into it: no walking, looking or hotkeys.
+    if (active && scene.dialogue.IsOpen()) {
+        lastX = x; lastY = y; wasActive = active; spaceDown = jump; interactDown = interact; talkDown = talk;
+        for (auto& d : dealDown) d = true; // a digit typed in the chat must not trade afterwards
+        return;
+    }
     if (active) {
         camera.SetLookAngles(scene.player.GetLookAngles());
         if (wasActive) camera.updateMouseInput(1.0f / 60, (x - lastX) * .5f, (lastY - y) * .5f);
@@ -29,6 +36,7 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
         (void)previousPosition;
         if (wasActive && jump && !spaceDown) scene.player.Jump();
         if (wasActive && interact && !interactDown) scene.Interact();
+        if (wasActive && talk && !talkDown) scene.Talk();
         // Trade panel: 1-4 pick a deal.
         for (int i = 0; i < 4; ++i) {
             const bool down = glfwGetKey(window, GLFW_KEY_1 + i) == GLFW_PRESS;
@@ -36,5 +44,5 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
             dealDown[i] = down;
         }
     }
-    lastX = x; lastY = y; wasActive = active; spaceDown = jump; interactDown = interact;
+    lastX = x; lastY = y; wasActive = active; spaceDown = jump; interactDown = interact; talkDown = talk;
 }

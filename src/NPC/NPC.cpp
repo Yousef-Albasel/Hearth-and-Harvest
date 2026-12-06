@@ -198,6 +198,18 @@ void NPC::Move(const glm::vec3& targetPosition, float speed, float dt)
         (1.0f - expf(-rotationSpeed * dt));
 }
 
+void NPC::Listen(const glm::vec3& speaker, float dt) {
+    if (hidden) return;
+    if (sm.current == CharacterState::Walking) Idle();
+    if (sitAmount > 0) return; // a seated guest only looks up; turning would lift them off the stool
+    const glm::vec3 d = speaker - worldPosition;
+    if (d.x * d.x + d.z * d.z < 1e-4f) return;
+    float angleDiff = atan2f(d.x, d.z) - worldRotation;
+    while (angleDiff > glm::pi<float>()) angleDiff -= 2.0f * glm::pi<float>();
+    while (angleDiff < -glm::pi<float>()) angleDiff += 2.0f * glm::pi<float>();
+    worldRotation += angleDiff * (1.0f - expf(-6.0f * dt));
+}
+
 void NPC::Idle() {
     previewAnimation.clear();
     sm.ChangeState(CharacterState::Idle, 0.25f);

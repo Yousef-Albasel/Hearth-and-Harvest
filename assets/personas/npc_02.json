@@ -5,5 +5,13 @@
   "numCrops": 0,
   "seeds": 8,
   "leisure": "tavern",
-  "model": "peasant_2"
+  "model": "peasant_2",
+  "traits": {
+    "greed": 0.7,
+    "honesty": 0.35,
+    "friendliness": 0.45,
+    "courage": 0.7
+  },
+  "backstory": "Tomas came to the village three years ago after his family's farm upriver was sold to pay debts. He works hard but is always short of coins and envies Godric's full purse. He spends his evenings at the tavern.",
+  "speech": "blunt and a little boastful, complains about prices, jokes with a sharp edge"
 }

@@ -5,5 +5,13 @@
   "numCrops": 0,
   "seeds": 6,
   "leisure": "home",
-  "model": "peasant_3"
+  "model": "peasant_3",
+  "traits": {
+    "greed": 0.4,
+    "honesty": 0.8,
+    "friendliness": 0.55,
+    "courage": 0.3
+  },
+  "backstory": "Lina is the youngest farmer in the village. She keeps a little notebook of every coin she earns and dreams of buying the plot by the pond. She is shy with strangers but sharp-eyed.",
+  "speech": "polite and careful, mentions numbers and prices, a bit shy"
 }

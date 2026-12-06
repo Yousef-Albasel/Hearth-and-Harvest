@@ -1,0 +1,426 @@
+#include "ai/Dialogue.h"
+#include "scene/Scene.h"
+#include "NPC/NPC.h"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+
+namespace ai {
+
+static const char* kPlayer = "the traveller"; // how villagers think of the player
+
+static std::string Lower(std::string s) {
+    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+static std::string Clip(const std::string& s, size_t n) { return s.size() <= n ? s : s.substr(0, n) + "..."; }
+
+static std::string Period(float hour) {
+    if (hour < 5) return "night";
+    if (hour < 12) return "morning";
+    if (hour < 17) return "afternoon";
+    if (hour < 21) return "evening";
+    return "night";
+}
+static std::string DayLabel(double totalHours) {
+    const int day = int(std::floor(totalHours / 24.0)) + 1;
+    return "Day " + std::to_string(day) + " " + Period(float(std::fmod(totalHours, 24.0)));
+}
+static std::string Doing(const NPC& npc) {
+    std::string text = npc.CurrentJobText();
+    if (const auto cut = text.find(" ("); cut != std::string::npos) text.resize(cut);
+    if (text.rfind("Walking: ", 0) == 0) text = "on your way to: " + Lower(text.substr(9));
+    else text = Lower(text);
+    if (text == "idle") text = "taking a short break";
+    if (text == "serve customers") text = "serving customers at the tavern";
+    return text;
+}
+
+std::string Dialogue::SystemPrompt(const Scene&, const NPC& npc) const {
+    const auto& t = npc.GetTraits();
+    const auto& p = t.personality;
+    std::string role = t.IsKeeper() ? "the keeper of the village tavern"
+                     : t.IsMerchant() ? "the village merchant who runs the market stalls"
+                     : "a farmer with your own plot in the village";
+    std::string traits;
+    const auto add = [&](const char* s) { traits += traits.empty() ? s : std::string(", ") + s; };
+    if (p.greed > .6f) add("you love coins and look after your own gain");
+    else if (p.greed < .3f) add("you are generous");
+    if (p.honesty < .4f) add("you bend the truth when it suits you");
+    else if (p.honesty > .7f) add("you are honest");
+    if (p.friendliness > .7f) add("you are warm and talkative");
+    else if (p.friendliness < .45f) add("you are guarded with strangers");
+    if (p.courage > .65f) add("you are bold");
+    else if (p.courage < .35f) add("you are timid and avoid trouble");
+
+    std::string s = "You are " + t.name + ", " + role + " of Hearth and Harvest, a small farming village. " + t.persona;
+    if (!t.backstory.empty()) s += " " + t.backstory;
+    if (!traits.empty()) s += "\nPersonality: " + traits + ".";
+    if (!t.speech.empty()) s += "\nYou speak: " + t.speech + ".";
+    s += "\nYou are talking with a traveller who recently took over a farm plot in the village. "
+         "Stay in character. Answer in one to three short sentences of spoken words only: no narration, no actions in "
+         "asterisks, no lists, no emojis. Never mention being an AI or a game. Use only the facts you are given and your "
+         "memories; if you do not know something, say so in character. Never make up things the traveller told you: if "
+         "it is not in your memories, say you do not recall.";
+    return s;
+}
+
+std::string Dialogue::WorldFacts(const Scene& scene, const NPC& npc) const {
+    const float hour = scene.clock.HourOfDay();
+    const auto& e = scene.economy;
+    std::string s = "Now: " + scene.clock.Label() + " (" + Period(hour) + "). ";
+    s += "You are " + Doing(npc) + ", with " + std::to_string(npc.GetTraits().money) + " coins";
+    if (npc.GetTraits().IsFarmer()) s += ", " + std::to_string(npc.GetTraits().numCrops + npc.GetStoredCrops()) + " crops and " +
+                                       std::to_string(npc.GetTraits().seeds) + " seeds";
+    s += ".\n";
+    const NPC* merchant = scene.Merchant();
+    s += "Market: crops sell for " + std::to_string(e.cropPrice) + " coins, seeds cost " + std::to_string(e.seedPrice) +
+         ", open " + std::to_string(int(e.marketOpen)) + ":00-" + std::to_string(int(e.marketClose)) + ":00, now " +
+         (e.MarketOpen(hour) ? "open" : "closed");
+    if (merchant && merchant != &npc) s += std::string("; ") + merchant->GetTraits().name + (scene.MerchantAtStall() ? " is at his stall" : " is away from the stalls");
+    s += ".\n";
+    std::string guests;
+    for (const auto& other : scene.npcs)
+        if (other.get() != &npc && other->IsSeated()) guests += (guests.empty() ? "" : ", ") + other->GetTraits().name;
+    s += "Tavern: a drink costs " + std::to_string(e.drinkPrice) + " coins, open " + std::to_string(int(e.tavernOpen)) + ":00-" +
+         std::to_string(int(e.tavernClose)) + ":00, now " + (e.TavernOpen(hour) ? "open" : "closed") +
+         "; sitting there now: " + (guests.empty() ? "nobody" : guests) + ".";
+    return s;
+}
+
+void Dialogue::Init(Scene& scene) {
+    std::string error;
+    if (!db.Open("../saves/village.db", error)) scene.Log("village.db unavailable: " + error);
+    for (const auto& npc : scene.npcs) {
+        db.UpsertNPC(npc->GetId(), npc->GetTraits());
+        NPCStateRow state;
+        relationship[npc->GetId()] = db.LoadState(npc->GetId(), state) ? state.relationshipToPlayer : 0.0f;
+    }
+    std::string configError;
+    const auto config = LoadLlmConfig("../assets/ai/llm.json", configError);
+    if (!configError.empty()) scene.Log("LLM config: " + configError);
+    llm.Start(config);
+    const auto embedConfig = LoadEmbeddingConfig("../assets/ai/llm.json", configError);
+    embedder.Start(embedConfig); // if its model is missing, recall falls back to keywords only
+}
+
+static double Seconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+// The part of a memory worth embedding: its words, without the "Day 2 evening:" stamp.
+static std::string EmbedText(const std::string& memory) {
+    const auto colon = memory.find(": ");
+    return colon != std::string::npos && colon < 24 ? memory.substr(colon + 2) : memory;
+}
+
+void Dialogue::Shutdown() {
+    llm.Stop();
+    embedder.Stop();
+    for (auto& [id, m] : embeddingMemories) db.AddMemory(std::move(m)); // keep them, vector or not
+    embeddingMemories.clear();
+    db.Flush();
+    db.Close();
+}
+
+std::string Dialogue::ModelStatus() const { return llm.StatusText(); }
+
+std::string Dialogue::PartnerName(const Scene& scene) const {
+    for (const auto& npc : scene.npcs) if (npc->GetId() == npcId) return npc->GetTraits().name;
+    return "";
+}
+
+int Dialogue::SlotOf(const Scene& scene, const std::string& id) const {
+    for (size_t i = 0; i < scene.npcs.size(); ++i) if (scene.npcs[i]->GetId() == id) return int(i);
+    return -1;
+}
+
+void Dialogue::Open(Scene& scene, NPC& npc) {
+    if (IsOpen()) Close(scene);
+    npcId = npc.GetId();
+    lines.clear(); history.clear(); shownMemories.clear(); reply.clear(); pendingPlayerText.clear();
+    history.push_back({"system", SystemPrompt(scene, npc)});
+    const float r = relationship[npcId];
+    lines.push_back({false, std::string(r > .2f ? "(" + npc.GetTraits().name + " smiles, glad to see you.)"
+                                                : "(" + npc.GetTraits().name + " stops and turns to you.)")});
+}
+
+void Dialogue::Close(Scene& scene) {
+    if (!IsOpen()) return;
+    if (request) { llm.Cancel(request); request = 0; }
+    if (queryRequest) { embedder.Cancel(queryRequest); queryRequest = 0; }
+    NPCStateRow state;
+    if (NPC* npc = scene.FindNPC(npcId)) {
+        db.LoadState(npcId, state);
+        state.npcId = npcId;
+        state.money = npc->GetTraits().money;
+        state.currentAction = npc->CurrentJobText();
+        state.relationshipToPlayer = relationship[npcId];
+        db.SaveState(state);
+    }
+    if (!db.Flush()) scene.Log("village.db write failed: " + db.LastError());
+    npcId.clear();
+    history.clear();
+}
+
+bool Dialogue::Send(Scene& scene, const std::string& rawText) {
+    std::string text = rawText;
+    text.erase(0, text.find_first_not_of(" \t\r\n"));
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.pop_back();
+    if (!IsOpen() || Replying() || text.empty()) return false;
+    NPC* npc = scene.FindNPC(npcId);
+    if (!npc) { Close(scene); return false; }
+    text = Clip(text, 400);
+    lines.push_back({true, text});
+    pendingPlayerText = text;
+    pendingQuery = ExpandQuery(scene, text);
+    reply.clear();
+    lines.push_back({false, ""});
+    if (EmbedderReady()) { // recall by meaning needs the words' vector first (a few ms)
+        LlmRequest r;
+        r.embedInput = pendingQuery;
+        queryRequest = embedder.Submit(std::move(r));
+        querySentAt = Seconds();
+        return true;
+    }
+    Ask(scene, nullptr);
+    return true;
+}
+
+void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
+    queryRequest = 0;
+    NPC* npc = scene.FindNPC(npcId);
+    if (!npc) { Close(scene); return; }
+    const std::string& text = pendingPlayerText;
+    const double now = scene.clock.totalHours;
+    std::string content;
+    const bool first = history.size() == 1;
+    if (first) {
+        // First turn: live facts, earlier talks with the player, and what else fits.
+        content = "[" + WorldFacts(scene, *npc) + "\n";
+        const auto talks = db.RecentTalks(npcId, 3);
+        std::vector<long long> exclude;
+        if (talks.empty()) content += "You have never spoken with this traveller before.\n";
+        else {
+            content += "Your earlier talks with the traveller:\n";
+            for (const auto& m : talks) { content += "- " + m.text + "\n"; exclude.push_back(m.id); }
+        }
+        const auto recalled = db.Recall(npcId, pendingQuery, 3, now, exclude, queryEmbedding);
+        if (!recalled.empty()) {
+            content += "Other things you remember:\n";
+            for (const auto& m : recalled) { content += "- " + m.text + "\n"; exclude.push_back(m.id); }
+        }
+        shownMemories = exclude;
+        content += "]\n";
+    } else {
+        // Later turns: only memories the new words call up, so the cached prompt keeps growing.
+        std::string recalled;
+        for (const auto& m : db.Recall(npcId, pendingQuery, 2, now, shownMemories, queryEmbedding)) {
+            if (!m.matched) continue;
+            recalled += "- " + m.text + "\n";
+            shownMemories.push_back(m.id);
+        }
+        if (!recalled.empty()) content = "[You recall:\n" + recalled + "]\n";
+    }
+    content += "Traveller: " + text;
+    history.push_back({"user", content});
+
+    if (!ModelReady()) {
+        const std::string why = llm.GetStatus() == LlmClient::Status::Failed ? llm.StatusText() : "still waking up";
+        if (!lines.empty()) lines.back().text = "(" + npc->GetTraits().name + " looks at you blankly. The model is " + why + ".)";
+        history.pop_back();
+        return;
+    }
+    LlmRequest r;
+    r.messages = history;
+    r.slot = SlotOf(scene, npcId);
+    r.stop = {"Traveller:", "\nTraveller", "\n\n"};
+    request = llm.Submit(std::move(r));
+}
+
+void Dialogue::PollEmbedder(Scene& scene) {
+    if (!embedderPrepared && EmbedderReady()) {
+        // Vectors from another model don't compare; then embed whatever was saved without one.
+        embedderPrepared = true;
+        std::string error;
+        db.UseEmbeddingModel(std::filesystem::path(embedder.Config().model).filename().string());
+        for (const auto& m : db.MissingEmbeddings(1000)) {
+            LlmRequest r; r.embedInput = EmbedText(m.text);
+            backfillIds[embedder.Submit(std::move(r))] = m.id;
+        }
+        if (!backfillIds.empty()) scene.Log("Embedding " + std::to_string(backfillIds.size()) + " older memories.");
+    }
+    for (auto& e : embedder.Poll()) {
+        const bool ok = e.kind == LlmEvent::Done && !e.embedding.empty();
+        if (e.request == queryRequest) {
+            if (!ok) scene.Log("Query embedding failed: " + e.text);
+            Ask(scene, ok ? &e.embedding : nullptr);
+        } else if (auto it = embeddingMemories.find(e.request); it != embeddingMemories.end()) {
+            if (ok) it->second.embedding = std::move(e.embedding);
+            db.AddMemory(std::move(it->second));
+            embeddingMemories.erase(it);
+            if (!IsOpen()) db.Flush();
+        } else if (auto b = backfillIds.find(e.request); b != backfillIds.end()) {
+            if (ok) db.SetEmbedding(b->second, std::move(e.embedding));
+            backfillIds.erase(b);
+            if (backfillIds.empty()) db.Flush();
+        }
+    }
+    // Never keep the player waiting on the index: after half a second, recall by keywords alone.
+    if (queryRequest && Seconds() - querySentAt > 0.5) {
+        embedder.Cancel(queryRequest);
+        scene.Log("Query embedding slow; recalling by keywords only.");
+        Ask(scene, nullptr);
+    }
+}
+
+void Dialogue::Update(Scene& scene) {
+    const double frameAt = Seconds();
+    if (Replying()) {
+        if (replyFrames++ == 0) { replyStarted = frameAt; worstFrame = 0; }
+        else worstFrame = std::max(worstFrame, frameAt - lastFrame);
+    }
+    lastFrame = frameAt;
+    PollEmbedder(scene);
+    // Warm every villager's cache slot with its persona once the model is up.
+    if (!warmed && ModelReady()) {
+        warmed = true;
+        for (const auto& npc : scene.npcs) {
+            LlmRequest r;
+            r.messages = {{"system", SystemPrompt(scene, *npc)}, {"user", "["}};
+            r.maxTokens = 1;
+            r.slot = SlotOf(scene, npc->GetId());
+            warmups.insert(llm.Submit(std::move(r)));
+        }
+    }
+    for (const auto& e : llm.Poll()) {
+        if (warmups.count(e.request)) { if (e.kind != LlmEvent::Token) warmups.erase(e.request); continue; }
+        if (e.request != request) continue; // a cancelled or finished conversation
+        if (e.kind == LlmEvent::Token) {
+            reply += e.text;
+            if (!lines.empty()) lines.back().text = CleanReply(reply, PartnerName(scene), false);
+        } else if (e.kind == LlmEvent::Error) {
+            request = 0;
+            if (!lines.empty()) lines.back().text = "(No answer: " + e.text + ")";
+            history.pop_back();
+            scene.Log("LLM error: " + e.text);
+        } else {
+            char timing[160];
+            std::snprintf(timing, sizeof timing, "first word %.2f s, %.0f tok/s, %d tokens (prompt %d new / %d cached, %.0f ms)",
+                          e.firstTokenMs / 1000.0f, e.tokensPerSecond, e.tokens, e.promptTokens, e.cachedTokens, e.promptMs);
+            lastTiming = timing;
+            const double spent = Seconds() - replyStarted;
+            if (replyFrames > 1 && spent > 0) {
+                std::snprintf(timing, sizeof timing, ", game %.0f fps (slowest frame %.0f ms)", (replyFrames - 1) / spent, worstFrame * 1000);
+                lastTiming += timing;
+            }
+            replyFrames = 0;
+            scene.Log("Chat " + npcId + ": " + lastTiming);
+            Finish(scene, e.truncated);
+        }
+    }
+    if (const long long hour = (long long)std::floor(scene.clock.totalHours); hour != lastSavedHour) {
+        if (lastSavedHour >= 0) SaveHour(scene);
+        lastSavedHour = hour;
+    }
+}
+
+void Dialogue::Finish(Scene& scene, bool truncated) {
+    request = 0;
+    NPC* npc = scene.FindNPC(npcId);
+    const std::string name = npc ? npc->GetTraits().name : PartnerName(scene);
+    std::string said = CleanReply(reply, name, truncated);
+    if (said.empty()) said = "...";
+    if (!lines.empty()) lines.back().text = said;
+    history.push_back({"assistant", said});
+    Memory m;
+    m.npcId = npcId;
+    m.gameTime = scene.clock.totalHours;
+    m.type = MemoryType::Talk;
+    m.about = "player";
+    m.importance = ScoreImportance(pendingPlayerText);
+    m.text = DayLabel(m.gameTime) + ": the traveller told you \"" + Clip(pendingPlayerText, 220) + "\" and you answered \"" + Clip(said, 160) + "\"";
+    if (EmbedderReady()) { // saved once its vector arrives (milliseconds)
+        LlmRequest r; r.embedInput = EmbedText(m.text);
+        embeddingMemories[embedder.Submit(std::move(r))] = std::move(m);
+    } else db.AddMemory(std::move(m));
+    float& r = relationship[npcId];
+    r = std::clamp(r + .03f, -1.0f, 1.0f);
+    (void)kPlayer;
+}
+
+void Dialogue::SaveHour(Scene& scene) {
+    const double now = scene.clock.totalHours;
+    for (const auto& npc : scene.npcs) {
+        NPCStateRow state;
+        db.LoadState(npc->GetId(), state);
+        state.npcId = npc->GetId();
+        state.money = npc->GetTraits().money;
+        state.currentAction = npc->CurrentJobText();
+        state.location = Doing(*npc);
+        state.relationshipToPlayer = relationship[npc->GetId()];
+        db.SaveState(state);
+        db.SetInventory(npc->GetId(), "seeds", npc->GetTraits().seeds);
+        db.SetInventory(npc->GetId(), "crops", npc->GetTraits().numCrops + npc->GetStoredCrops());
+    }
+    db.SetInventory("player", "coins", scene.purse.money);
+    db.SetInventory("player", "seeds", scene.purse.seeds);
+    db.SetInventory("player", "crops", scene.purse.crops);
+    db.SetFact("time", scene.clock.Label(), now);
+    db.SetFact("price.crop", std::to_string(scene.economy.cropPrice), now);
+    db.SetFact("price.seed", std::to_string(scene.economy.seedPrice), now);
+    std::string guests;
+    for (const auto& npc : scene.npcs) if (npc->IsSeated()) guests += (guests.empty() ? "" : ", ") + npc->GetTraits().name;
+    db.SetFact("tavern.guests", guests, now);
+    if (!IsOpen() && !db.Flush()) scene.Log("village.db write failed: " + db.LastError());
+}
+
+std::string ExpandQuery(const Scene& scene, const std::string& text) {
+    const std::string t = " " + Lower(text) + " ";
+    const auto mentions = [&](std::initializer_list<const char*> words) {
+        for (const char* w : words) if (t.find(w) != std::string::npos) return true;
+        return false;
+    };
+    std::string out = text;
+    for (const auto& npc : scene.npcs) {
+        const auto& traits = npc->GetTraits();
+        const bool named = traits.IsMerchant() ? mentions({"merchant", "trader", "seller", "stall", "market"})
+                         : traits.IsKeeper() ? mentions({"tavern", "keeper", "innkeeper", "barkeep", "bartender", " inn ", " inn?", "pub"})
+                         : false;
+        if (named && t.find(" " + Lower(traits.name)) == std::string::npos) out += " " + traits.name;
+    }
+    return out;
+}
+
+int ScoreImportance(const std::string& playerText) {
+    const std::string t = Lower(playerText);
+    int score = 1;
+    if (t.size() > 25) ++score;
+    if (t.size() > 90) ++score;
+    static const char* cues[] = {"my name", "i am ", "i'm ", "remember", "promise", "secret", "steal", "stole", "thief",
+        "cheat", "help", "love", "hate", "sorry", "died", "dead", "fail", "lost", "money", "coins", "debt", "tomorrow",
+        "tonight", "meet", "wedding", "sick", "danger", "warn", "never", "always", "family", "friend"};
+    int hits = 0;
+    for (const char* cue : cues) if (t.find(cue) != std::string::npos) ++hits;
+    score += std::min(hits, 2);
+    return std::clamp(score, 1, 5);
+}
+
+std::string CleanReply(const std::string& raw, const std::string& speaker, bool truncated) {
+    std::string s = raw;
+    s.erase(0, s.find_first_not_of(" \t\r\n"));
+    if (!speaker.empty() && s.rfind(speaker + ":", 0) == 0) s.erase(0, speaker.size() + 1);
+    s.erase(0, s.find_first_not_of(" \t\r\n\""));
+    if (const auto cut = s.find("\n"); cut != std::string::npos) s.resize(cut);
+    while (!s.empty() && (std::isspace(static_cast<unsigned char>(s.back())) || s.back() == '"')) s.pop_back();
+    if (truncated) {
+        const auto end = s.find_last_of(".!?");
+        if (end != std::string::npos && end > 15) s.resize(end + 1);
+        else s += "...";
+    }
+    return s;
+}
+
+} // namespace ai
