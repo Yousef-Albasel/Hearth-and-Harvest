@@ -115,7 +115,7 @@ saw and heard) and `kDecisionSchema`, with `"thought"` instead of `"say"`:
 {"action":"steal","amount":0,"target":"stall","thought":"Godric is at the tavern and my purse is empty."}
 ```
 
-The fine-tuning kit (`tools/finetune`) trains on both formats, so changing them means retraining.
+The fine-tuned model (`tools/finetune`) is trained on both formats, so changing them means retraining.
 
 ## Next tiers
 
