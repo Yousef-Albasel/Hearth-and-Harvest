@@ -10,6 +10,10 @@ inline void to_json(nlohmann::json& j, const NPCTraits& t) {
         {"traits",{{"greed",t.personality.greed},{"honesty",t.personality.honesty},{"friendliness",t.personality.friendliness},{"courage",t.personality.courage}}}};
     if(!t.backstory.empty()) j["backstory"]=t.backstory;
     if(!t.speech.empty()) j["speech"]=t.speech;
+    if(!t.examples.empty()) {
+        j["examples"]=nlohmann::json::array();
+        for(const auto& [player,reply]:t.examples) j["examples"].push_back({{"player",player},{"reply",reply}});
+    }
 }
 // name and persona are required; every other field falls back to its default.
 inline void from_json(const nlohmann::json& j, NPCTraits& t) {
@@ -47,6 +51,8 @@ inline void from_json(const nlohmann::json& j, NPCTraits& t) {
     }
     parsed.backstory = j.value("backstory", parsed.backstory);
     parsed.speech = j.value("speech", parsed.speech);
+    if(j.contains("examples"))
+        for(const auto& e : j.at("examples")) parsed.examples.emplace_back(e.at("player").get<std::string>(), e.at("reply").get<std::string>());
     if(!parsed.Valid()) throw std::invalid_argument("NPC needs a name (1-128 bytes), persona (1-2048 bytes), a model id, a valid farm, role farmer|tavern_keeper|merchant and leisure plaza|tavern|home");
     t = std::move(parsed);
 }

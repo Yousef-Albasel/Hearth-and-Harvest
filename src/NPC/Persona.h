@@ -1,6 +1,8 @@
 #pragma once
 #include <filesystem>
 #include <string>
+#include <utility>
+#include <vector>
 
 // The rectangle of tiles an NPC farms. Tile coordinates, not world units.
 struct FarmPlot {
@@ -21,6 +23,7 @@ struct NPCTraits {
     struct Personality { float greed = .3f, honesty = .7f, friendliness = .6f, courage = .5f; } personality;
     std::string backstory;         // a few sentences of history the villager can talk about
     std::string speech;            // how they talk: "short and gruff", "warm, uses farm sayings"...
+    std::vector<std::pair<std::string, std::string>> examples; // a few (player line, reply) pairs in their voice
     bool IsFarmer() const { return role == "farmer"; }
     bool IsKeeper() const { return role == "tavern_keeper"; }
     bool IsMerchant() const { return role == "merchant"; }
@@ -33,7 +36,7 @@ struct NPCTraits {
             farm.width <= 128 && farm.height <= 128 &&
             (role == "farmer" || role == "tavern_keeper" || role == "merchant") &&
             (leisure == "plaza" || leisure == "tavern" || leisure == "home") &&
-            backstory.size() <= 2048 && speech.size() <= 256;
+            backstory.size() <= 2048 && speech.size() <= 256 && examples.size() <= 8;
     }
 };
 

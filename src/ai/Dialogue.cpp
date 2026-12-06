@@ -1,4 +1,5 @@
 #include "ai/Dialogue.h"
+#include "ai/Prompt.h"
 #include "scene/Scene.h"
 #include "NPC/NPC.h"
 #include <algorithm>
@@ -40,32 +41,7 @@ static std::string Doing(const NPC& npc) {
 }
 
 std::string Dialogue::SystemPrompt(const Scene&, const NPC& npc) const {
-    const auto& t = npc.GetTraits();
-    const auto& p = t.personality;
-    std::string role = t.IsKeeper() ? "the keeper of the village tavern"
-                     : t.IsMerchant() ? "the village merchant who runs the market stalls"
-                     : "a farmer with your own plot in the village";
-    std::string traits;
-    const auto add = [&](const char* s) { traits += traits.empty() ? s : std::string(", ") + s; };
-    if (p.greed > .6f) add("you love coins and look after your own gain");
-    else if (p.greed < .3f) add("you are generous");
-    if (p.honesty < .4f) add("you bend the truth when it suits you");
-    else if (p.honesty > .7f) add("you are honest");
-    if (p.friendliness > .7f) add("you are warm and talkative");
-    else if (p.friendliness < .45f) add("you are guarded with strangers");
-    if (p.courage > .65f) add("you are bold");
-    else if (p.courage < .35f) add("you are timid and avoid trouble");
-
-    std::string s = "You are " + t.name + ", " + role + " of Hearth and Harvest, a small farming village. " + t.persona;
-    if (!t.backstory.empty()) s += " " + t.backstory;
-    if (!traits.empty()) s += "\nPersonality: " + traits + ".";
-    if (!t.speech.empty()) s += "\nYou speak: " + t.speech + ".";
-    s += "\nYou are talking with a traveller who recently took over a farm plot in the village. "
-         "Stay in character. Answer in one to three short sentences of spoken words only: no narration, no actions in "
-         "asterisks, no lists, no emojis. Never mention being an AI or a game. Use only the facts you are given and your "
-         "memories; if you do not know something, say so in character. Never make up things the traveller told you: if "
-         "it is not in your memories, say you do not recall.";
-    return s;
+    return PersonaPrompt(npc.GetId(), npc.GetTraits());
 }
 
 std::string Dialogue::WorldFacts(const Scene& scene, const NPC& npc) const {
@@ -233,10 +209,17 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
         history.pop_back();
         return;
     }
+    retried = false;
+    SubmitReply(scene, -1);
+}
+
+void Dialogue::SubmitReply(Scene& scene, float temperature) {
     LlmRequest r;
     r.messages = history;
     r.slot = SlotOf(scene, npcId);
+    r.temperature = temperature;
     r.stop = {"Traveller:", "\nTraveller", "\n\n"};
+    reply.clear();
     request = llm.Submit(std::move(r));
 }
 
@@ -300,7 +283,18 @@ void Dialogue::Update(Scene& scene) {
         if (e.request != request) continue; // a cancelled or finished conversation
         if (e.kind == LlmEvent::Token) {
             reply += e.text;
-            if (!lines.empty()) lines.back().text = CleanReply(reply, PartnerName(scene), false);
+            if (!retried && BreaksCharacter(reply)) {
+                // "I'm sorry, but I can't help with that": ask once more, reminded who they are.
+                llm.Cancel(request);
+                retried = true;
+                if (NPC* npc = scene.FindNPC(npcId)) history.back().content += StayInCharacterNudge(npc->GetTraits());
+                scene.Log("Reply broke character, asking again: " + reply);
+                if (!lines.empty()) lines.back().text.clear();
+                SubmitReply(scene, .9f);
+                continue;
+            }
+            // Hold the first few words back, so an assistant-style opening never flashes on screen.
+            if (!lines.empty() && (reply.size() >= 24 || retried)) lines.back().text = CleanReply(reply, PartnerName(scene), false);
         } else if (e.kind == LlmEvent::Error) {
             request = 0;
             if (!lines.empty()) lines.back().text = "(No answer: " + e.text + ")";
@@ -333,6 +327,7 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     const std::string name = npc ? npc->GetTraits().name : PartnerName(scene);
     std::string said = CleanReply(reply, name, truncated);
     if (said.empty()) said = "...";
+    if (BreaksCharacter(said)) said = "Hm. Let's talk about something else, traveller."; // the retry broke too
     if (!lines.empty()) lines.back().text = said;
     history.push_back({"assistant", said});
     Memory m;

@@ -53,6 +53,7 @@ private:
     void Finish(Scene& scene, bool truncated);
     void Ask(Scene& scene, const std::vector<float>* queryEmbedding); // builds the prompt for pendingPlayerText and submits it
     void PollEmbedder(Scene& scene);
+    void SubmitReply(Scene& scene, float temperature); // sends history; temperature < 0: config default
     void SaveHour(Scene& scene);
     int SlotOf(const Scene& scene, const std::string& id) const;
 
@@ -63,6 +64,7 @@ private:
     std::string pendingPlayerText, reply;
     std::string pendingQuery;           // the player's words plus the names their role words point to (recall)
     int request = 0;
+    bool retried = false;               // this reply already broke character once
     int queryRequest = 0;               // embedding of the player's words, needed before recall
     double querySentAt = 0;             // real seconds (glfw-free steady clock)
     std::map<int, Memory> embeddingMemories; // new memories waiting for their vector before they are saved

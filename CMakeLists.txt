@@ -46,7 +46,8 @@ target_include_directories(VillageSQLite PUBLIC dep)
 # The villagers' mind without the game: village.db access and the llama-server client.
 set(VILLAGE_MIND_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ai/VillageDB.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ai/LlmClient.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ai/LlmClient.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ai/Prompt.cpp")
 add_library(VillageMind STATIC ${VILLAGE_MIND_SOURCES})
 target_include_directories(VillageMind PUBLIC src dep)
 target_link_libraries(VillageMind PUBLIC VillageSQLite winhttp)
