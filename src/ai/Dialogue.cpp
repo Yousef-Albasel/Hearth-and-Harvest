@@ -87,6 +87,7 @@ void Dialogue::Init(Scene& scene) {
 static double Seconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+double Dialogue::Now() { return Seconds(); }
 // The part of a memory worth embedding: its words, without the "Day 2 evening:" stamp.
 static std::string EmbedText(const std::string& memory) {
     const auto colon = memory.find(": ");
@@ -116,6 +117,8 @@ int Dialogue::SlotOf(const Scene& scene, const std::string& id) const {
 
 void Dialogue::Open(Scene& scene, NPC& npc) {
     if (IsOpen()) Close(scene);
+    if (chatting && (chat.a == npc.GetId() || chat.b == npc.GetId())) EndChat(scene, false); // the player cuts in
+    bubbles.erase(npc.GetId());
     npcId = npc.GetId();
     lines.clear(); history.clear(); shownMemories.clear(); reply.clear(); pendingPlayerText.clear();
     history.push_back({"system", SystemPrompt(scene, npc)});
@@ -181,7 +184,7 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
         std::vector<long long> exclude;
         if (talks.empty()) content += "You have never spoken with this traveller before.\n";
         else {
-            content += "Your earlier talks with the traveller:\n";
+            content += "Your earlier talks with this traveller (the person in front of you; speak to them as 'you'):\n";
             for (const auto& m : talks) { content += "- " + m.text + "\n"; exclude.push_back(m.id); }
         }
         const auto recalled = db.Recall(npcId, pendingQuery, 3, now, exclude, queryEmbedding);
@@ -220,6 +223,7 @@ void Dialogue::SubmitReply(Scene& scene, float temperature) {
     r.slot = SlotOf(scene, npcId);
     r.temperature = temperature;
     r.stop = {"Traveller:", "\nTraveller", "\n\n"};
+    r.jsonSchema = kReplySchema;
     reply.clear();
     request = llm.Submit(std::move(r));
 }
@@ -281,6 +285,7 @@ void Dialogue::Update(Scene& scene) {
     }
     for (const auto& e : llm.Poll()) {
         if (warmups.count(e.request)) { if (e.kind != LlmEvent::Token) warmups.erase(e.request); continue; }
+        if (chatting && e.request == chat.request) { OnChatEvent(scene, e); continue; }
         if (e.request != request) continue; // a cancelled or finished conversation
         if (e.kind == LlmEvent::Token) {
             reply += e.text;
@@ -317,6 +322,7 @@ void Dialogue::Update(Scene& scene) {
             Finish(scene, e.truncated);
         }
     }
+    UpdateChatter(scene);
     if (const long long hour = (long long)std::floor(scene.clock.totalHours); hour != lastSavedHour) {
         if (lastSavedHour >= 0) SaveHour(scene);
         lastSavedHour = hour;
@@ -353,13 +359,17 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     m.importance = ScoreImportance(pendingPlayerText);
     m.text = DayLabel(m.gameTime) + ": the traveller told you \"" + Clip(pendingPlayerText, 220) + "\" and you answered \"" + Clip(said, 160) + "\"" +
              (action.action != "say_only" ? " (you chose to " + action.action + (action.target.empty() ? "" : " " + action.target) + ")" : "");
+    Remember(std::move(m));
+    float& r = relationship[npcId];
+    r = std::clamp(r + .03f, -1.0f, 1.0f);
+    (void)kPlayer;
+}
+
+void Dialogue::Remember(Memory m) {
     if (EmbedderReady()) { // saved once its vector arrives (milliseconds)
         LlmRequest r; r.embedInput = EmbedText(m.text);
         embeddingMemories[embedder.Submit(std::move(r))] = std::move(m);
     } else db.AddMemory(std::move(m));
-    float& r = relationship[npcId];
-    r = std::clamp(r + .03f, -1.0f, 1.0f);
-    (void)kPlayer;
 }
 
 void Dialogue::SaveHour(Scene& scene) {

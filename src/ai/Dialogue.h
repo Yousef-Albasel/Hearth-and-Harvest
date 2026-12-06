@@ -49,6 +49,13 @@ public:
     struct RequestedAction { std::string npcId; NpcAction action; };
     std::vector<RequestedAction> requestedActions;
 
+    // Villagers talking to each other (src/ai/Chatter.cpp): two idle neighbours close together trade
+    // three short lines (A, B, A) shown as speech bubbles; news A passes on becomes a "heard" memory for B.
+    struct Bubble { std::string text; double until = 0; }; // until: real seconds (steady clock)
+    const std::map<std::string, Bubble>& Bubbles() const { return bubbles; }
+    static double Now();
+    std::string ChatPartner(const std::string& id) const; // the neighbour this villager is chatting with, or ""
+
     VillageDB db;
     LlmClient llm;
     LlmClient embedder;                 // second, small server: all-MiniLM-L6-v2 sentence vectors for recall
@@ -61,6 +68,30 @@ private:
     void SubmitReply(Scene& scene, float temperature); // sends history; temperature < 0: config default
     void SaveHour(Scene& scene);
     int SlotOf(const Scene& scene, const std::string& id) const;
+    void Remember(Memory m);            // saves a memory, with its sentence vector when the embedder is up
+
+    struct Chat {
+        std::string a, b;               // a opens and closes, b answers
+        int turn = 0;                   // 0: a opens, 1: b answers, 2: a closes
+        std::vector<ChatMessage> historyA, historyB;
+        std::string said[3];
+        NpcAction actions[3];
+        int request = 0;
+        std::string raw;
+        double startedAt = 0, turnReadyAt = 0;
+        Memory news; bool hasNews = false;
+    };
+    void UpdateChatter(Scene& scene);
+    void StartChat(Scene& scene, NPC& a, NPC& b);
+    void SubmitChatTurn(Scene& scene);
+    void OnChatEvent(Scene& scene, const LlmEvent& e);
+    void EndChat(Scene& scene, bool completed);
+    Chat chat;
+    bool chatting = false;
+    double nextChatAt = 0;              // real seconds
+    std::map<std::string, double> pairChattedAt; // "a|b" (sorted) -> game hours
+    std::set<std::string> told;         // "listener|memory id": news already passed to that villager
+    std::map<std::string, Bubble> bubbles;
 
     std::string npcId;                  // who the player is talking to ("" = no conversation)
     std::vector<ChatLine> lines;        // shown in the chat box

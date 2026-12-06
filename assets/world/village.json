@@ -8,7 +8,7 @@
     "color": [0.52, 0.43, 0.30],
     "vergeGrass": 0.35
   },
-  "terrain": { "flatRadius": 29, "hillHeight": 9, "seed": 7 },
+  "terrain": { "flatRadius": 34, "hillHeight": 9, "seed": 7 },
   "ponds": [
     { "at": [9, 25], "radius": 3.6, "label": "Pond", "color": [0.30, 0.41, 0.25] }
   ],
@@ -90,7 +90,7 @@
   ],
   "farmsteads": {
     "start": 15,
-    "spacing": 17,
+    "spacing": 10,
     "margin": 1.5,
     "houseDepth": 5,
     "plotGap": 2,

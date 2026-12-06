@@ -273,6 +273,28 @@ std::vector<Memory> VillageDB::RecentTalks(const std::string& npcId, int count) 
     return out;
 }
 
+std::vector<Memory> VillageDB::MemoriesAbout(const std::string& npcId, const std::string& about, int count) {
+    std::vector<Memory> out;
+    if (!db || count <= 0) return out;
+    Stmt s(db, "SELECT " MEMORY_COLUMNS " FROM memories m WHERE m.npc_id=? AND m.about_npc_id=? ORDER BY m.id DESC LIMIT ?");
+    if (!s) return out;
+    s.Text(1, npcId).Text(2, about).Int(3, count);
+    while (s.Step()) out.push_back(ReadMemory(s));
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
+std::vector<Memory> VillageDB::Notable(const std::string& npcId, double sinceHours, int minImportance, int count) {
+    std::vector<Memory> out;
+    if (!db || count <= 0) return out;
+    Stmt s(db, "SELECT " MEMORY_COLUMNS " FROM memories m WHERE m.npc_id=? AND m.game_time>=? AND m.importance>=? "
+               "ORDER BY m.importance DESC, m.id DESC LIMIT ?");
+    if (!s) return out;
+    s.Text(1, npcId).Real(2, sinceHours).Int(3, minImportance).Int(4, count);
+    while (s.Step()) out.push_back(ReadMemory(s));
+    return out;
+}
+
 std::vector<Memory> VillageDB::Recall(const std::string& npcId, const std::string& query, int count,
                                       double nowHours, const std::vector<long long>& exclude,
                                       const std::vector<float>* queryEmbedding) {

@@ -84,7 +84,25 @@ Personas (`assets/personas/*.json`) gained optional `traits`, `backstory` and `s
 
 `build/bin/Debug/ai-check.exe db` exercises the database and recall; `ai-check embed` checks recall by
 meaning (questions that share no words with the memory); `ai-check chat` starts the server
-and holds a short conversation, printing the first-word time and tokens per second. Run both from `build/`.
+and holds a short conversation, printing the first-word time and tokens per second; `ai-check neighbours`
+runs four villager-to-villager chats with the game's prompts. Run them from `build/`.
+
+## Villagers talking to each other
+
+`src/ai/Chatter.cpp`. Once a second the game looks for two villagers within 3.5 m of each other, neither
+walking, who have not chatted in the last 3 game hours. They stop, face each other and trade three lines:
+A opens, B answers, A closes. Each line is an ordinary villager reply (same persona prompt, same JSON,
+the speaker's own cache slot) streamed into a speech bubble over their head (`GameHUD.cpp`, shown within
+22 m). The first user message is `NeighbourPrompt()` in `src/ai/Prompt.cpp`: the speaker's world facts,
+up to three memories about the other villager, and for A, something on its mind to pass on. One chat at
+a time, 8 seconds apart, paused while the player's own conversation is being answered; the player
+talking to either of them ends it.
+
+Gossip: A's news is its most important memory of the last 72 game hours (importance 3 or more) that is
+not about B and has not been told to B yet. After the chat A keeps a `talk` memory about B, and B keeps a
+`heard` memory about A (one importance lower, so news fades after a few retellings) or a `talk` memory if
+there was no news. A `report` said in a chat is overheard by everyone within 10 m (`heard`, importance 4).
+Other actions are logged and queued in `requestedActions` like the player's.
 
 ## Actions (format fixed for tiers 2 and 3)
 
@@ -115,9 +133,10 @@ saw and heard) and `kDecisionSchema`, with `"thought"` instead of `"say"`:
 {"action":"steal","amount":0,"target":"stall","thought":"Godric is at the tavern and my purse is empty."}
 ```
 
-The fine-tuned model (`tools/finetune`) is trained on both formats, so changing them means retraining.
+The fine-tuned model (`tools/finetune`) is trained on these formats (replies, hourly decisions and neighbour chats), so changing them means retraining.
 
 ## Next tiers
 
 Tier 2: an executor that turns `requestedActions` into movement and trades. Tier 3: every game hour, ask
-each awake villager `DecisionPrompt()` and run the answer the same way; `heard` memories carry gossip.
+each awake villager `DecisionPrompt()` and run the answer the same way; the `heard` memories from
+neighbour chats feed its "You heard" list.

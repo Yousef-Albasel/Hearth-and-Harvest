@@ -4,6 +4,7 @@
 //   ai-check persona [all]  in character, valid JSON, expected actions
 //   ai-check prompts [out.json]  export the persona prompts for tools/finetune
 //   ai-check chat [model.gguf]  start llama-server, hold a short conversation, print speed per reply
+//   ai-check neighbours  villagers chatting with each other (A, B, A) and passing news on, as in the game
 // Run from build/ so the default paths in assets/ai/llm.json resolve.
 #include "ai/LlmClient.h"
 #include "ai/VillageDB.h"
@@ -58,6 +59,17 @@ static int CheckDB() {
     };
     expect("How is your crops? The corn?", "corn failed");
     expect("Do you remember my name?", "Yusuf");
+    {   // news worth passing on, and what a villager remembers about a neighbour
+        const auto news = db.Notable("npc_tavern_keeper", 0, 3, 5);
+        const bool ok = news.size() == 3 && news[0].importance == 4;
+        failures += !ok;
+        std::printf("%s Notable(importance >= 3) -> %d memories, first: %s\n", ok ? "PASS" : "FAIL", int(news.size()),
+                    news.empty() ? "-" : news[0].text.c_str());
+        const auto about = db.MemoriesAbout("npc_tavern_keeper", "npc_02", 3);
+        const bool aboutOk = about.size() == 1 && about[0].type == MemoryType::Heard;
+        failures += !aboutOk;
+        std::printf("%s MemoriesAbout(npc_02) -> %d memories\n", aboutOk ? "PASS" : "FAIL", int(about.size()));
+    }
     expect("is Godric cheating on the seed prices", "overcharges");
     const auto talks = db.RecentTalks("npc_tavern_keeper", 3);
     std::printf("%s recent talks: %zu (oldest first)\n", talks.size() == 3 ? "PASS" : "FAIL", talks.size());
@@ -259,6 +271,74 @@ static int CheckPersona(bool verbose) {
     return 0;
 }
 
+// Villagers chatting with each other, with the game's prompts (NeighbourPrompt) and JSON grammar:
+// A opens (with a piece of news when it has one), B answers, A closes. Prints each line and its action.
+static int CheckNeighbours() {
+    std::string error;
+    auto config = LoadLlmConfig("../assets/ai/llm.json", error);
+    LlmClient llm;
+    llm.Start(config);
+    while (llm.GetStatus() == LlmClient::Status::Starting || llm.GetStatus() == LlmClient::Status::Off)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::cout << llm.StatusText() << "\n";
+    if (llm.GetStatus() != LlmClient::Status::Ready) return 1;
+    std::map<std::string, NPCTraits> villagers;
+    for (const auto& e : std::filesystem::directory_iterator("../assets/personas")) {
+        std::ifstream in(e.path());
+        auto traits = nlohmann::json::parse(in).get<NPCTraits>();
+        villagers[traits.name] = traits;
+    }
+    const auto ask = [&](const std::vector<ChatMessage>& messages) {
+        LlmRequest r; r.messages = messages; r.jsonSchema = kReplySchema; r.maxTokens = 96; r.stop = {"\n\n"};
+        const int id = llm.Submit(r);
+        std::string reply;
+        for (;;) {
+            for (const auto& e : llm.Poll()) if (e.request == id) {
+                if (e.kind == LlmEvent::Token) { reply += e.text; continue; }
+                return reply;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    };
+    struct Pair { const char* a; const char* b; const char* news; };
+    const Pair pairs[] = {
+        {"Edda", "Mara", "Day 2 evening: you overheard Hal say \"I saw Wren near Godric's coin box after dark.\""},
+        {"Hal", "Godric", "Day 2 morning: the traveller told you \"Someone took coins from the stall last night\" and you answered \"I'll keep watch.\""},
+        {"Wren", "Bram", ""},
+        {"Tomas", "Edda", "Day 1 evening: the traveller told you \"I'm going to ask Mara to marry me\" and you answered \"Good luck to you!\""},
+    };
+    int bad = 0;
+    for (const auto& p : pairs) {
+        if (!villagers.count(p.a) || !villagers.count(p.b)) { std::printf("missing %s or %s\n", p.a, p.b); ++bad; continue; }
+        const auto& A = villagers[p.a];
+        const auto& B = villagers[p.b];
+        const std::string facts = "Now: Day 3, 18:00 (evening). You are taking a short break.";
+        NeighbourInput inA; inA.facts = facts; inA.other = B.name; inA.otherRole = RoleOf(B); inA.news = p.news;
+        std::vector<ChatMessage> historyA = {{"system", PersonaPrompt("", A)}, {"user", NeighbourPrompt(inA)}};
+        std::printf("\n--- %s and %s%s\n", A.name.c_str(), B.name.c_str(), *p.news ? " (A has news)" : "");
+        std::string said[3];
+        std::vector<ChatMessage> historyB;
+        for (int turn = 0; turn < 3; ++turn) {
+            if (turn == 1) {
+                NeighbourInput inB; inB.facts = facts; inB.other = A.name; inB.otherRole = RoleOf(A); inB.opening = said[0];
+                historyB = {{"system", PersonaPrompt("", B)}, {"user", NeighbourPrompt(inB)}};
+            } else if (turn == 2) historyA.push_back({"user", B.name + ": " + said[1]});
+            auto& history = turn == 1 ? historyB : historyA;
+            const std::string raw = ask(history);
+            std::string say; NpcAction action;
+            const bool ok = ParseReply(raw, say, action);
+            const bool broke = BreaksCharacter(say);
+            bad += !ok || broke || say.empty();
+            said[turn] = say;
+            history.push_back({"assistant", raw});
+            std::printf("%s: %s  [%s%s%s]%s\n", (turn == 1 ? B : A).name.c_str(), say.c_str(), action.action.c_str(),
+                        action.target.empty() ? "" : " ", action.target.c_str(), !ok ? "  BAD JSON" : broke ? "  BROKE" : "");
+        }
+    }
+    std::printf("\n%d problems\n", bad);
+    return bad ? 1 : 0;
+}
+
 // Exports each villager's exact persona prompt for the fine-tuning kit (tools/finetune/personas.json).
 static int ExportPrompts(const std::string& out) {
     nlohmann::json all = nlohmann::json::array();
@@ -283,6 +363,7 @@ int main(int argc, char** argv) {
     if (mode == "prompts") return ExportPrompts(argc > 2 ? argv[2] : "../tools/finetune/personas.json");
     if (mode == "persona") return CheckPersona(argc > 2);
     if (mode == "chat") return CheckChat(argc > 2 ? argv[2] : "");
+    if (mode == "neighbours") return CheckNeighbours();
     std::cerr << "usage: ai-check db|chat\n";
     return 2;
 }

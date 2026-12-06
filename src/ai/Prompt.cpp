@@ -149,4 +149,21 @@ std::string DecisionPrompt(const DecisionInput& in) {
     return s;
 }
 
+std::string RoleOf(const NPCTraits& t) {
+    return t.IsKeeper() ? "the tavern keeper" : t.IsMerchant() ? "the merchant" : "a farmer";
+}
+
+std::string NeighbourPrompt(const NeighbourInput& in) {
+    std::string s = "[" + in.facts + "\nYou run into " + in.other + " (" + in.otherRole + "), one of your neighbours, not the traveller.";
+    if (in.about.empty()) s += "\nNothing special comes to mind about " + in.other + ".";
+    else {
+        s += "\nWhat you remember about " + in.other + ":";
+        for (const auto& m : in.about) s += "\n- " + m;
+    }
+    if (!in.news.empty()) s += "\nSomething on your mind you could tell " + in.other + ": " + in.news;
+    s += "\nThis is a short chat between neighbours: one or two sentences each, spoken to " + in.other + ".]\n";
+    s += in.opening.empty() ? "(You speak first.)" : in.other + ": " + in.opening;
+    return s;
+}
+
 } // namespace ai

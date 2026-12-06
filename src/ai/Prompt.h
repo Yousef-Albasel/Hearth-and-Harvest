@@ -51,4 +51,16 @@ struct DecisionInput {
 };
 std::string DecisionPrompt(const DecisionInput& in); // the user message; the system message is PersonaPrompt
 
+// ---- Villagers talking to each other: same system prompt and reply JSON, the other villager instead of the traveller ----
+struct NeighbourInput {
+    std::string facts;               // the speaker's live world facts (Dialogue::WorldFacts)
+    std::string other, otherRole;    // "Bram", "the tavern keeper"
+    std::vector<std::string> about;  // the speaker's memories of the other villager, oldest first
+    std::string news;                // something the speaker could pass on ("" = nothing in particular)
+    std::string opening;             // the other's first words; "" = the speaker starts the chat
+};
+// The first user message of a chat between neighbours. Later turns are just "Bram: words".
+std::string NeighbourPrompt(const NeighbourInput& in);
+std::string RoleOf(const NPCTraits& traits); // "a farmer", "the tavern keeper", "the merchant"
+
 } // namespace ai

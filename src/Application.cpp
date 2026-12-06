@@ -43,7 +43,7 @@ int main() {
             if (!state.enabled) gameCamera.setCameraPos(scene.player.GetEyePosition());
             renderer.Render(scene, state.enabled ? state.camera : gameCamera, width, height, state.enabled);
             if (state.enabled) { glViewport(0, 0, width, height); glClearColor(.04f,.05f,.06f,1); glClear(GL_COLOR_BUFFER_BIT); }
-            else DrawGameHUD(scene);
+            else DrawGameHUD(scene, renderer.Projection(width, height) * gameCamera.getViewMatrix());
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             glfwSwapBuffers(window.GetWindow());

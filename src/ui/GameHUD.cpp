@@ -3,7 +3,9 @@
 #include "NPC/NPC.h"
 #include "Vendor/imgui/imgui.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <glm/glm.hpp>
 
 // Minimal play HUD: the clock and the player's purse in the top-right corner, a small hint
 // only while standing on farmland or at the market, and the trade panel while trading.
@@ -60,7 +62,37 @@ static void DrawChat(Scene& scene) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { dialogue.Close(scene); input[0] = 0; }
 }
 
-void DrawGameHUD(Scene& scene) {
+// What villagers say to each other, in a bubble over their heads (nearby and on screen only).
+static void DrawBubbles(Scene& scene, const glm::mat4& viewProjection) {
+    auto* viewport = ImGui::GetMainViewport();
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    const glm::vec3 eye = scene.player.GetPosition();
+    const float wrap = 230;
+    for (const auto& [id, bubble] : scene.dialogue.Bubbles()) {
+        const NPC* npc = scene.FindNPC(id);
+        if (!npc || npc->IsHidden() || bubble.text.empty()) continue;
+        const glm::vec3 head = npc->GetPosition() + glm::vec3(0, 2.2f, 0);
+        const float distance = glm::length(head - eye);
+        if (distance > 22) continue;
+        const glm::vec4 clip = viewProjection * glm::vec4(head, 1);
+        if (clip.w <= .1f) continue; // behind the camera
+        const glm::vec2 ndc{clip.x / clip.w, clip.y / clip.w};
+        if (std::abs(ndc.x) > 1.2f || std::abs(ndc.y) > 1.2f) continue;
+        const ImVec2 anchor{viewport->Pos.x + (ndc.x * .5f + .5f) * viewport->Size.x,
+                            viewport->Pos.y + (.5f - ndc.y * .5f) * viewport->Size.y};
+        const std::string text = npc->GetTraits().name + ": " + bubble.text;
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap);
+        const float alpha = std::clamp(1.3f - distance / 22, .35f, 1.0f);
+        const ImVec2 min{anchor.x - size.x * .5f - 8, anchor.y - size.y - 14};
+        const ImVec2 max{anchor.x + size.x * .5f + 8, anchor.y - 4};
+        draw->AddRectFilled(min, max, ImGui::GetColorU32({.08f, .07f, .06f, .72f * alpha}), 6);
+        draw->AddTriangleFilled({anchor.x - 6, max.y}, {anchor.x + 6, max.y}, anchor, ImGui::GetColorU32({.08f, .07f, .06f, .72f * alpha}));
+        draw->AddText(nullptr, 0, {min.x + 8, min.y + 5}, ImGui::GetColorU32({1, .95f, .85f, alpha}), text.c_str(), nullptr, wrap);
+    }
+}
+
+void DrawGameHUD(Scene& scene, const glm::mat4& viewProjection) {
+    DrawBubbles(scene, viewProjection);
     const auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground;
     auto* viewport = ImGui::GetMainViewport();

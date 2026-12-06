@@ -451,10 +451,13 @@ void Scene::Update(float dt, bool updatePlayer) {
     for (auto& npcPtr : npcs) {
         NPC& npc=*npcPtr;
         const size_t index=&npcPtr-npcs.data();
-        const bool listening = dialogue.IsOpen() && dialogue.TalkingTo() == npc.GetId();
+        // Stops and faces whoever it is talking to: the player, or a neighbour (ai/Chatter.cpp).
+        const std::string chatPartner = dialogue.ChatPartner(npc.GetId());
+        const NPC* neighbour = chatPartner.empty() ? nullptr : FindNPC(chatPartner);
+        const bool listening = (dialogue.IsOpen() && dialogue.TalkingTo() == npc.GetId()) || neighbour;
         if (!listening && npc.ReadyToPlan(dt)) PlanNPC(*this, index);
         const auto previousPosition=npc.GetPosition();
-        if (listening) npc.Listen(player.GetPosition(), dt);
+        if (listening) npc.Listen(neighbour ? neighbour->GetPosition() : player.GetPosition(), dt);
         else npc.UpdateJobs(farm, dt, float(hours), float(clock.HourOfDay()));
         auto moved=npc.GetPosition();
         const glm::vec2 intended{moved.x-previousPosition.x,moved.z-previousPosition.z};

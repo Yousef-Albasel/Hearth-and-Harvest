@@ -68,6 +68,10 @@ public:
 
     // Reads (flushed data only).
     std::vector<Memory> RecentTalks(const std::string& npcId, int count);
+    // The latest memories a villager has about someone (another npc id or "player"), oldest first.
+    std::vector<Memory> MemoriesAbout(const std::string& npcId, const std::string& about, int count);
+    // A villager's most important memories since `sinceHours`, most important (then newest) first: news worth passing on.
+    std::vector<Memory> Notable(const std::string& npcId, double sinceHours, int minImportance, int count);
     // Memories that best fit `query`: FTS5 keyword match (bm25) and, when `queryEmbedding` is given,
     // cosine similarity of meaning, mixed with importance and recency.
     // Ids in `exclude` are skipped (e.g. talks already in the prompt).
