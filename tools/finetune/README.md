@@ -26,7 +26,7 @@ the action fits the request, one to four sentences, nothing that sounds like an 
 4. **Runtime > Run all**. It shows ten conversations it never saw (written answer vs the model's), then
    downloads `villagers-q4_k_m.gguf` (about 1 GB).
 5. Put it in `models/` and set `"model": "../models/villagers-q4_k_m.gguf"` in `assets/ai/llm.json`.
-   Compare with `bin\Debugi-check.exe persona all` before and after.
+   Compare with `bin\Debug\ai-check.exe persona all` before and after.
 
 ## Changing the data
 
@@ -35,7 +35,7 @@ the action fits the request, one to four sentences, nothing that sounds like an 
 - `python build_dataset.py jobs` rebuilds the prompts (seeded, so the ids stay the same) and writes
   `work/view_<Villager>.txt`, one short line per prompt to write against.
 - `python build_dataset.py assemble` checks every answer and writes the dataset and the review file.
-- If a persona or the prompt changes, run `bin\Debugi-check.exe prompts` from `build/` first (it writes
+- If a persona or the prompt changes, run `bin\Debug\ai-check.exe prompts` from `build/` first (it writes
   `personas.json`, the exact system prompts the game sends), then `assemble` again.
 
 The action list and both JSON formats are fixed in `src/ai/Prompt.h`. Keys are sorted with no spaces, exactly
