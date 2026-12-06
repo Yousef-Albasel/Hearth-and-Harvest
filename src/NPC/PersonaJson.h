@@ -12,7 +12,12 @@ inline void to_json(nlohmann::json& j, const NPCTraits& t) {
     if(!t.speech.empty()) j["speech"]=t.speech;
     if(!t.examples.empty()) {
         j["examples"]=nlohmann::json::array();
-        for(const auto& [player,reply]:t.examples) j["examples"].push_back({{"player",player},{"reply",reply}});
+        for(const auto& e:t.examples) {
+            nlohmann::json x={{"player",e.player},{"reply",e.say},{"action",e.action}};
+            if(!e.target.empty()) x["target"]=e.target;
+            if(e.amount) x["amount"]=e.amount;
+            j["examples"].push_back(x);
+        }
     }
 }
 // name and persona are required; every other field falls back to its default.
@@ -52,7 +57,9 @@ inline void from_json(const nlohmann::json& j, NPCTraits& t) {
     parsed.backstory = j.value("backstory", parsed.backstory);
     parsed.speech = j.value("speech", parsed.speech);
     if(j.contains("examples"))
-        for(const auto& e : j.at("examples")) parsed.examples.emplace_back(e.at("player").get<std::string>(), e.at("reply").get<std::string>());
+        for(const auto& e : j.at("examples"))
+            parsed.examples.push_back({e.at("player").get<std::string>(), e.at("reply").get<std::string>(),
+                e.value("action", std::string("say_only")), e.value("target", std::string()), e.value("amount", 0)});
     if(!parsed.Valid()) throw std::invalid_argument("NPC needs a name (1-128 bytes), persona (1-2048 bytes), a model id, a valid farm, role farmer|tavern_keeper|merchant and leisure plaza|tavern|home");
     t = std::move(parsed);
 }

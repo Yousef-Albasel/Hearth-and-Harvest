@@ -1,5 +1,6 @@
 #include "ai/Dialogue.h"
 #include "ai/Prompt.h"
+#include "Vendor/nlohmann/json.hpp"
 #include "scene/Scene.h"
 #include "NPC/NPC.h"
 #include <algorithm>
@@ -283,18 +284,19 @@ void Dialogue::Update(Scene& scene) {
         if (e.request != request) continue; // a cancelled or finished conversation
         if (e.kind == LlmEvent::Token) {
             reply += e.text;
-            if (!retried && BreaksCharacter(reply)) {
+            const std::string say = PartialSay(reply);
+            if (!retried && BreaksCharacter(say)) {
                 // "I'm sorry, but I can't help with that": ask once more, reminded who they are.
                 llm.Cancel(request);
                 retried = true;
                 if (NPC* npc = scene.FindNPC(npcId)) history.back().content += StayInCharacterNudge(npc->GetTraits());
-                scene.Log("Reply broke character, asking again: " + reply);
+                scene.Log("Reply broke character, asking again: " + say);
                 if (!lines.empty()) lines.back().text.clear();
                 SubmitReply(scene, .9f);
                 continue;
             }
             // Hold the first few words back, so an assistant-style opening never flashes on screen.
-            if (!lines.empty() && (reply.size() >= 24 || retried)) lines.back().text = CleanReply(reply, PartnerName(scene), false);
+            if (!lines.empty() && (say.size() >= 24 || retried)) lines.back().text = CleanReply(say, PartnerName(scene), false);
         } else if (e.kind == LlmEvent::Error) {
             request = 0;
             if (!lines.empty()) lines.back().text = "(No answer: " + e.text + ")";
@@ -325,18 +327,32 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     request = 0;
     NPC* npc = scene.FindNPC(npcId);
     const std::string name = npc ? npc->GetTraits().name : PartnerName(scene);
-    std::string said = CleanReply(reply, name, truncated);
+    std::string raw;
+    NpcAction action;
+    if (!ParseReply(reply, raw, action)) { raw = PartialSay(reply); action = {}; } // cut off mid-JSON
+    std::string said = CleanReply(raw, name, truncated);
     if (said.empty()) said = "...";
-    if (BreaksCharacter(said)) said = "Hm. Let's talk about something else, traveller."; // the retry broke too
+    if (BreaksCharacter(said)) { said = "Hm. Let's talk about something else, traveller."; action = {}; } // the retry broke too
     if (!lines.empty()) lines.back().text = said;
-    history.push_back({"assistant", said});
+    {   // the history keeps the JSON, so the model keeps answering in that shape
+        nlohmann::json j = {{"say", said}, {"action", action.action}, {"target", action.target}, {"amount", action.amount}};
+        history.push_back({"assistant", j.dump()});
+    }
+    if (action.action != "say_only") {
+        lines.push_back({false, ActionLabel(name, action)});
+        db.LogAction(scene.clock.totalHours, npcId, action.action, action.target + (action.amount ? " x" + std::to_string(action.amount) : ""),
+                     "agreed in conversation");
+        requestedActions.push_back({npcId, action});
+        scene.Log(name + " action: " + action.action + " " + action.target);
+    }
     Memory m;
     m.npcId = npcId;
     m.gameTime = scene.clock.totalHours;
     m.type = MemoryType::Talk;
     m.about = "player";
     m.importance = ScoreImportance(pendingPlayerText);
-    m.text = DayLabel(m.gameTime) + ": the traveller told you \"" + Clip(pendingPlayerText, 220) + "\" and you answered \"" + Clip(said, 160) + "\"";
+    m.text = DayLabel(m.gameTime) + ": the traveller told you \"" + Clip(pendingPlayerText, 220) + "\" and you answered \"" + Clip(said, 160) + "\"" +
+             (action.action != "say_only" ? " (you chose to " + action.action + (action.target.empty() ? "" : " " + action.target) + ")" : "");
     if (EmbedderReady()) { // saved once its vector arrives (milliseconds)
         LlmRequest r; r.embedInput = EmbedText(m.text);
         embeddingMemories[embedder.Submit(std::move(r))] = std::move(m);

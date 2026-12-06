@@ -86,7 +86,38 @@ Personas (`assets/personas/*.json`) gained optional `traits`, `backstory` and `s
 meaning (questions that share no words with the memory); `ai-check chat` starts the server
 and holds a short conversation, printing the first-word time and tokens per second. Run both from `build/`.
 
+## Actions (format fixed for tiers 2 and 3)
+
+Every reply is one JSON object, held to it by a grammar (`kReplySchema` in `src/ai/Prompt.h`). The game
+streams only the `"say"` text to the chat window and reads the action when the reply ends:
+
+```
+{"action":"go_to","amount":0,"say":"Aye, I'll save you a seat by the fire.","target":"tavern"}
+```
+
+| action | target | amount |
+|---|---|---|
+| say_only | (empty) | 0 |
+| go_to | tavern, market, plaza, home, field, barn | 0 |
+| follow_player | (empty) | 0 |
+| give, sell, buy | seeds, crops, coins, drink | how many |
+| refuse | (empty) | 0 |
+| steal | stall, player, or a villager's name | 0 |
+| report | the wrongdoer's name | 0 |
+
+Each action goes to `actions_log`, into the talk's memory ("you chose to go_to tavern"), and onto
+`Dialogue::requestedActions`, which the tier 2 executor will read to move the villager or trade.
+
+Tier 3 hourly decisions use `DecisionPrompt()` (clock, hunger, mood, coins, crops, seeds, what the villager
+saw and heard) and `kDecisionSchema`, with `"thought"` instead of `"say"`:
+
+```
+{"action":"steal","amount":0,"target":"stall","thought":"Godric is at the tavern and my purse is empty."}
+```
+
+The fine-tuning kit (`tools/finetune`) trains on both formats, so changing them means retraining.
+
 ## Next tiers
 
-`LlmRequest::jsonSchema` constrains a reply to JSON (tier 2: reply plus one action from a fixed list).
-`actions_log`, `npc_state` and `heard` memories are there for tier 3 (proactive villagers and gossip).
+Tier 2: an executor that turns `requestedActions` into movement and trades. Tier 3: every game hour, ask
+each awake villager `DecisionPrompt()` and run the answer the same way; `heard` memories carry gossip.

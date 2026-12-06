@@ -1,5 +1,6 @@
 #pragma once
 #include "ai/LlmClient.h"
+#include "ai/Prompt.h"
 #include "ai/VillageDB.h"
 #include <chrono>
 #include <map>
@@ -43,6 +44,10 @@ public:
     // The pieces of the prompt, public so the editor and tests can show them.
     std::string SystemPrompt(const Scene& scene, const NPC& npc) const;
     std::string WorldFacts(const Scene& scene, const NPC& npc) const;
+
+    // Tier 2: actions villagers agreed to in conversation, oldest first, for the game to carry out.
+    struct RequestedAction { std::string npcId; NpcAction action; };
+    std::vector<RequestedAction> requestedActions;
 
     VillageDB db;
     LlmClient llm;

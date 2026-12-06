@@ -20,4 +20,35 @@ bool BreaksCharacter(const std::string& reply);
 // Added to the player's line when a reply broke character, before asking once more.
 std::string StayInCharacterNudge(const NPCTraits& traits);
 
+// ---- Tier 2: every conversational reply is one JSON object (locked format, see docs/llm-villagers.md) ----
+//   {"say": "spoken words", "action": "say_only", "target": "", "amount": 0}
+// actions: say_only | go_to | follow_player | give | sell | buy | refuse | steal | report
+//   go_to: target tavern|market|plaza|home|field|barn     give/sell/buy: target seeds|crops|coins|drink, amount
+//   steal: target stall|player|<villager name>            report: target <villager name> (the wrongdoer)
+// ---- Tier 3: once a game hour a villager decides on its own (DecisionPrompt) ----
+//   {"thought": "one short private reason", "action": "...", "target": "", "amount": 0}
+extern const char* kReplySchema;     // JSON schema llama-server turns into a grammar
+extern const char* kDecisionSchema;
+extern const char* kActions[];       // the nine action names, nullptr-terminated
+
+struct NpcAction {
+    std::string action = "say_only", target;
+    int amount = 0;
+};
+// Parses a full reply. False when it is not valid JSON of the locked shape (say/thought may be empty).
+bool ParseReply(const std::string& json, std::string& say, NpcAction& action);
+// The "say" text of a reply that is still streaming in: everything after "say":" so far, unescaped.
+std::string PartialSay(const std::string& raw);
+// What the player sees after the words: "(Bram heads to the tavern.)", or "" for say_only.
+std::string ActionLabel(const std::string& name, const NpcAction& action);
+// A villager's state for the hourly decision: needs, what it saw and heard, the time and the options.
+struct DecisionInput {
+    std::string clock;              // "Day 2, 23:00 (night)"
+    std::string doing;              // "resting at home"
+    float hunger = 0, mood = .5f;   // 0..1
+    int money = 0, crops = 0, seeds = 0;
+    std::vector<std::string> saw, heard; // short sentences, most recent last
+};
+std::string DecisionPrompt(const DecisionInput& in); // the user message; the system message is PersonaPrompt
+
 } // namespace ai

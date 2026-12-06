@@ -23,7 +23,9 @@ struct NPCTraits {
     struct Personality { float greed = .3f, honesty = .7f, friendliness = .6f, courage = .5f; } personality;
     std::string backstory;         // a few sentences of history the villager can talk about
     std::string speech;            // how they talk: "short and gruff", "warm, uses farm sayings"...
-    std::vector<std::pair<std::string, std::string>> examples; // a few (player line, reply) pairs in their voice
+    // A few exchanges in their voice, with what they did (tier 2 actions: say_only, go_to, refuse...).
+    struct Example { std::string player, say, action = "say_only", target; int amount = 0; };
+    std::vector<Example> examples;
     bool IsFarmer() const { return role == "farmer"; }
     bool IsKeeper() const { return role == "tavern_keeper"; }
     bool IsMerchant() const { return role == "merchant"; }

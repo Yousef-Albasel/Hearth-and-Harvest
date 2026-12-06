@@ -1,6 +1,8 @@
 #include "ai/Prompt.h"
 #include "NPC/Persona.h"
+#include "Vendor/nlohmann/json.hpp"
 #include <cctype>
+#include <cstdio>
 
 namespace ai {
 
@@ -36,13 +38,24 @@ std::string PersonaPrompt(const std::string&, const NPCTraits& t) {
          "sums, far-off places, anything wicked), never apologise or say you cannot help: react the way " + t.name +
          " would, playful, puzzled, suspicious or offended, and steer back to village matters. Refuse wicked things the way a "
          "decent villager would, never with a servant's apology.";
-    s += "\nAnswer in one to three short sentences of spoken words only: no narration, no actions in asterisks, no lists, "
-         "no emojis. Never mention being an AI, a model, a game or a character. Use only the facts you are given and your "
-         "memories; if you do not know something, say so in your own way. Never make up things the traveller told you: if "
-         "it is not in your memories, say you do not recall.";
+    s += "\nNever mention being an AI, a model, a game or a character. Use only the facts you are given and your memories; "
+         "if you do not know something, say so in your own way. Never make up things the traveller told you: if it is not in "
+         "your memories, say you do not recall.";
+    s += "\n\nAlways answer with one JSON object and nothing else: {\"say\": what you say out loud, \"action\": what you do, "
+         "\"target\": ..., \"amount\": ...}. \"say\" is one to three short sentences of spoken words only: no narration, no "
+         "asterisks, no lists, no emojis. Actions: say_only (just talking; most replies), go_to (you agree to go somewhere or "
+         "you leave; target tavern, market, plaza, home, field or barn), follow_player (you agree to walk with the traveller), "
+         "give (you hand over something you have; target seeds, crops, coins or drink; amount), sell or buy (a deal you agree "
+         "on; target seeds, crops or drink; amount), refuse (you turn down a request, a deal or something wicked), steal "
+         "(target stall, player or a villager's name; only if it is in your nature and nobody would see), report (you will "
+         "tell others about a wrong; target the wrongdoer's name). Use target \"\" and amount 0 when they do not apply. "
+         "Only act when the talk calls for it.";
     if (!t.examples.empty()) {
-        s += "\n\nHow you talk (examples):";
-        for (const auto& [player, reply] : t.examples) s += "\nTraveller: " + player + "\n" + t.name + ": " + reply;
+        s += "\n\nExamples of how you answer:";
+        for (const auto& e : t.examples) {
+            nlohmann::json j = {{"say", e.say}, {"action", e.action}, {"target", e.target}, {"amount", e.amount}};
+            s += "\nTraveller: " + e.player + "\n" + j.dump();
+        }
     }
     return s;
 }
@@ -64,6 +77,76 @@ bool BreaksCharacter(const std::string& reply) {
 std::string StayInCharacterNudge(const NPCTraits& t) {
     return "\n(" + t.name + ", answer as yourself, a villager, in your own way: no apologies and no 'I can't help'. "
            "Shrug, joke, grumble or turn the talk to village matters.)";
+}
+
+const char* kActions[] = {"say_only", "go_to", "follow_player", "give", "sell", "buy", "refuse", "steal", "report", nullptr};
+
+const char* kReplySchema = R"({"type":"object","properties":{"say":{"type":"string"},"action":{"type":"string","enum":["say_only","go_to","follow_player","give","sell","buy","refuse","steal","report"]},"target":{"type":"string"},"amount":{"type":"integer"}},"required":["say","action","target","amount"]})";
+
+const char* kDecisionSchema = R"({"type":"object","properties":{"thought":{"type":"string"},"action":{"type":"string","enum":["say_only","go_to","follow_player","give","sell","buy","refuse","steal","report"]},"target":{"type":"string"},"amount":{"type":"integer"}},"required":["thought","action","target","amount"]})";
+
+bool ParseReply(const std::string& text, std::string& say, NpcAction& action) {
+    const auto start = text.find('{'), end = text.rfind('}');
+    if (start == std::string::npos || end == std::string::npos || end < start) return false;
+    try {
+        const auto j = nlohmann::json::parse(text.substr(start, end - start + 1));
+        say = j.contains("say") ? j.at("say").get<std::string>() : j.value("thought", std::string());
+        action.action = j.value("action", std::string("say_only"));
+        action.target = j.contains("target") && j.at("target").is_string() ? j.at("target").get<std::string>() : "";
+        action.amount = j.contains("amount") && j.at("amount").is_number() ? j.at("amount").get<int>() : 0;
+        bool known = false;
+        for (int i = 0; kActions[i]; ++i) known |= action.action == kActions[i];
+        if (!known) action = {};
+        return true;
+    } catch (...) { return false; }
+}
+
+std::string PartialSay(const std::string& raw) {
+    const auto key = raw.find("\"say\"");
+    if (key == std::string::npos) return "";
+    auto i = raw.find('"', raw.find(':', key) + 1);
+    if (i == std::string::npos) return "";
+    std::string out;
+    for (++i; i < raw.size(); ++i) {
+        const char c = raw[i];
+        if (c == '"') break;
+        if (c != '\\') { out += c; continue; }
+        if (++i >= raw.size()) break;
+        switch (raw[i]) {
+        case 'n': out += ' '; break;
+        case 't': out += ' '; break;
+        case 'u': i += 4; break; // rare in spoken words; skip the code
+        default: out += raw[i];
+        }
+    }
+    return out;
+}
+
+std::string ActionLabel(const std::string& name, const NpcAction& a) {
+    const std::string what = a.amount > 0 ? std::to_string(a.amount) + " " + a.target : a.target;
+    if (a.action == "go_to") return "(" + name + " heads to the " + a.target + ".)";
+    if (a.action == "follow_player") return "(" + name + " will walk with you.)";
+    if (a.action == "give") return "(" + name + " offers you " + what + ".)";
+    if (a.action == "sell") return "(" + name + " agrees to sell you " + what + ".)";
+    if (a.action == "buy") return "(" + name + " agrees to buy " + what + " from you.)";
+    if (a.action == "refuse") return "(" + name + " refuses.)";
+    if (a.action == "steal") return "(" + name + " eyes the " + (a.target.empty() ? std::string("coins") : a.target) + "...)";
+    if (a.action == "report") return "(" + name + " means to tell the village about " + a.target + ".)";
+    return "";
+}
+
+std::string DecisionPrompt(const DecisionInput& in) {
+    char needs[160];
+    std::snprintf(needs, sizeof needs, "Hunger %.1f, mood %.1f (0 low, 1 high), %d coins, %d crops, %d seeds.",
+                  in.hunger, in.mood, in.money, in.crops, in.seeds);
+    std::string s = "[Decide what you do next, on your own. Now: " + in.clock + ". You are " + in.doing + ". " + needs + "\n";
+    s += "You saw: " + std::string(in.saw.empty() ? "nothing unusual." : "");
+    for (const auto& x : in.saw) s += "\n- " + x;
+    s += "\nYou heard: " + std::string(in.heard.empty() ? "nothing new." : "");
+    for (const auto& x : in.heard) s += "\n- " + x;
+    s += "\nAnswer with one JSON object: {\"thought\": one short private reason, \"action\": say_only to carry on with your "
+         "routine, or go_to, buy, sell, give, steal or report, \"target\": ..., \"amount\": ...}. Act true to your nature.]";
+    return s;
 }
 
 } // namespace ai

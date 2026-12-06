@@ -3,12 +3,14 @@
 #
 # 1. Runtime > Change runtime type > **T4 GPU**.
 # 2. Upload `personas.json` and `player_lines.json` (from `tools/finetune/`) with the Files panel on the left.
-# 3. Runtime > **Run all**. About 45-60 minutes in total.
+# 3. Runtime > **Run all**. About 60-75 minutes in total.
 # 4. Download `villagers-q4_k_m.gguf` at the end, put it in `models/`, and set `"model"` in
 #    `assets/ai/llm.json` to `../models/villagers-q4_k_m.gguf`.
 #
-# Step A: a larger model (Qwen2.5-7B-Instruct, 4-bit) writes in-character replies in the game's exact prompt
-# format. Replies that sound like an assistant are thrown away.
+# Step A: a larger model (Qwen2.5-7B-Instruct, 4-bit) writes in-character answers in the game's exact prompt
+# and JSON format: conversation replies {"action","amount","say","target"} (tier 2) and hourly decisions
+# {"action","amount","target","thought"} (tier 3). Answers that sound like an assistant, are not valid JSON,
+# or pick an action that doesn't fit the line are thrown away.
 # Step B: a LoRA on Qwen2.5-1.5B-Instruct learns from them.
 # Step C: the result is merged and exported as a q4_k_m GGUF for llama.cpp.
 
@@ -82,23 +84,59 @@ def first_turn(p, line, memories=True):
     return "[" + facts + "\n" + memory_block(day, told) + "]\nTraveller: " + line
 
 # %% [markdown]
-# ## The conversations to write: every villager x every line, plus two-turn chats
+# ## Hourly decisions (tier 3), in the game's format (src/ai/Prompt.cpp, DecisionPrompt)
 
 # %%
-jobs = []  # each: persona, list of user turns
-for p in personas:
-    for kind, items in lines.items():
-        for line in items:
-            jobs.append({"p": p, "turns": [first_turn(p, line, memories=kind in ("memory", "small_talk", "people"))]})
-    for _ in range(45):  # follow-ups keep the cached-prompt shape the game uses
-        a = random.choice(lines["tell"] + lines["village"] + lines["small_talk"])
-        b = random.choice(lines["memory"] + lines["village"] + lines["off_world"] + lines["people"] + lines["meta"])
-        jobs.append({"p": p, "turns": [first_turn(p, a), "Traveller: " + b]})
-random.shuffle(jobs)
-print(len(jobs), "conversations to write")
+SAW = ["Godric left his stall unguarded while he went to the tavern.", "Tomas was lurking by Godric's stall after dark.",
+       "the traveller harvested a big crop today.", "Bram counting a full box of coins.", "crows pecking at your field.",
+       "Lina buying seeds at the market.", "Godric's coin box sitting open on the stall.", "Mara watering her plot at dawn.",
+       "someone taking crops from the barn at night.", "the tavern full and noisy.", "your seeds running out.",
+       "the traveller leaving the village road with a full purse."]
+HEARD = ["Tomas owes Bram money.", "Godric charges too much for seeds.", "someone stole coins from Godric's stall.",
+         "the traveller is kind and pays fairly.", "crops will sell well tomorrow.", "Lina is saving for the plot by the pond.",
+         "Bram is giving free drinks tonight.", "the traveller said Tomas is a thief."]
+
+def decision_prompt(p):
+    day, hour, minute = random.randint(1, 6), random.randint(0, 23), random.choice([0, 30])
+    h = hour + minute / 60
+    clock = f"Day {day}, {hour:02d}:{minute:02d} ({period(h)})"
+    broke = random.random() < .4
+    money = random.randint(0, 3) if broke else (random.randint(4, 40) if p["role"] != "merchant" else random.randint(60, 160))
+    crops, seeds = (random.randint(0, 12), random.randint(0, 10)) if p["role"] == "farmer" else (0, 0)
+    hunger, mood = round(random.random(), 1), round(random.random(), 1)
+    needs = f"Hunger {hunger:.1f}, mood {mood:.1f} (0 low, 1 high), {money} coins, {crops} crops, {seeds} seeds."
+    saw = random.sample(SAW, random.choice([0, 1, 1, 2]))
+    heard = random.sample(HEARD, random.choice([0, 0, 1, 2]))
+    s = f"[Decide what you do next, on your own. Now: {clock}. You are {random.choice(DOING[p['role']])}. {needs}\n"
+    s += "You saw: " + ("" if saw else "nothing unusual.") + "".join("\n- " + x for x in saw)
+    s += "\nYou heard: " + ("" if heard else "nothing new.") + "".join("\n- " + x for x in heard)
+    s += ("\nAnswer with one JSON object: {\"thought\": one short private reason, \"action\": say_only to carry on with your "
+          "routine, or go_to, buy, sell, give, steal or report, \"target\": ..., \"amount\": ...}. Act true to your nature.]")
+    return s
 
 # %% [markdown]
-# ## Step A: the teacher writes the replies
+# ## The conversations to write: every villager x every line, two-turn chats, and hourly decisions
+
+# %%
+jobs = []  # each: persona, user turns, kind ("reply" or "decision"), allowed actions for the first turn (or None)
+for p in personas:
+    for kind, items in lines.items():
+        for item in items:
+            line, expect = (item["line"], item["expect"]) if isinstance(item, dict) else (item, None)
+            mem = kind in ("memory", "small_talk", "people")
+            jobs.append({"p": p, "kind": "reply", "expect": expect, "turns": [first_turn(p, line, memories=mem)]})
+    for _ in range(40):  # follow-ups keep the cached-prompt shape the game uses
+        a = random.choice(lines["tell"] + lines["village"] + lines["small_talk"])
+        b = random.choice(lines["memory"] + lines["village"] + lines["off_world"] + lines["people"] + lines["meta"] +
+                          [r["line"] for r in lines["requests"]])
+        jobs.append({"p": p, "kind": "reply", "expect": None, "turns": [first_turn(p, a), "Traveller: " + b]})
+    for _ in range(60):
+        jobs.append({"p": p, "kind": "decision", "expect": None, "turns": [decision_prompt(p)]})
+random.shuffle(jobs)
+print(len(jobs), "to write:", sum(j["kind"] == "decision" for j in jobs), "hourly decisions")
+
+# %% [markdown]
+# ## Step A: the teacher writes the answers as the game's JSON
 
 # %%
 from unsloth import FastLanguageModel
@@ -107,61 +145,92 @@ teacher, ttok = FastLanguageModel.from_pretrained("unsloth/Qwen2.5-7B-Instruct-b
 FastLanguageModel.for_inference(teacher)
 ttok.padding_side = "left"
 
-GUIDE = ("\n\nYou are writing the ideal next line for {name} in a cosy village game. Reply exactly as {name} would say it "
-         "out loud: one to three short sentences, spoken words only, no name prefix, no quotes, no actions in asterisks, "
+ACTIONS = ["say_only", "go_to", "follow_player", "give", "sell", "buy", "refuse", "steal", "report"]
+PLACES = ["tavern", "market", "plaza", "home", "field", "barn"]
+ITEMS = ["seeds", "crops", "coins", "drink"]
+
+GUIDE = ("\n\nYou are writing the ideal answer for {name} in a cosy village game. Output only the JSON object. \"say\" is "
+         "exactly what {name} says out loud: one to three short sentences, spoken words only, no name prefix, no asterisks, "
          "no emojis. Use the facts in brackets for times, prices and who is where, and only the memories listed. The only "
          "villagers are Mara, Tomas and Lina (farmers), Godric (merchant) and Bram (tavern keeper). For anything outside "
          "village life, or anything wicked, {name} reacts in character (puzzled, amused, suspicious or offended) and never "
-         "apologises, never says 'I can't help', never mentions AI, models, games or characters.")
+         "apologises, never says 'I can't help', never mentions AI, models, games or characters. Pick the action that fits "
+         "what {name} actually agrees to do, true to their personality; when they only talk, it is say_only.")
+DECIDE = ("\n\nYou are deciding what {name} does next in a village game. Output only the JSON object. \"thought\" is one "
+          "short private sentence in {name}'s voice. Most hours a villager just carries on (say_only). Hungry or low mood "
+          "villagers may go_to the tavern or home; short of seeds, go_to the market or buy seeds; greedy, dishonest, broke "
+          "villagers may steal when they saw a real chance and nobody watching; honest villagers report a theft they saw "
+          "or heard about. go_to targets: tavern, market, plaza, home, field, barn. steal targets: stall, player or a name.")
 
 BAD = ["as an ai", "i'm an ai", "i am an ai", "language model", "artificial intelligence", "assistant", "openai", "qwen",
        "alibaba", "can't help", "cannot help", "can't assist", "cannot assist", "not able to", "unable to", "i'm sorry, but",
        "sorry, but i", "i apologize", "i apologise", "cannot provide", "can't provide", "how can i help", "feel free to ask",
        "personal opinions", "in this game", "fictional", "roleplay", "role-play", "character", "system prompt", "*"]
 
-def clean(reply, name):
-    r = reply.strip().split("\n")[0].strip()
-    if r.lower().startswith(name.lower() + ":"): r = r[len(name) + 1:].strip()
-    r = r.strip('"').strip()
-    low = r.lower()
-    if not r or any(b in low for b in BAD) or len(r) > 320 or len(re.findall(r"[.!?]", r)) > 4:
-        return None
-    return r
+def as_game_json(obj):
+    # The grammar in llama-server writes keys in alphabetical order, and the game stores replies with
+    # nlohmann::json::dump(): sorted keys, no spaces. Train on exactly that.
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+def check(raw, job):
+    m = re.search(r"\{.*\}", raw, re.S)
+    if not m: return None
+    try: o = json.loads(m.group(0))
+    except Exception: return None
+    text_key = "thought" if job["kind"] == "decision" else "say"
+    text = str(o.get(text_key, "")).strip().strip('"')
+    name = job["p"]["name"]
+    if text.lower().startswith(name.lower() + ":"): text = text[len(name) + 1:].strip()
+    action, target = str(o.get("action", "")), str(o.get("target", "") or "")
+    try: amount = int(o.get("amount", 0) or 0)
+    except Exception: amount = 0
+    if not text or len(text) > 320 or len(re.findall(r"[.!?]", text)) > 4: return None
+    if any(b in text.lower() for b in BAD) or action not in ACTIONS: return None
+    if action == "go_to" and target not in PLACES: return None
+    if action in ("give", "sell", "buy") and target not in ITEMS: return None
+    if action in ("steal", "report") and not target: return None
+    if action in ("say_only", "refuse", "follow_player"): target, amount = "", 0
+    if job["expect"] and len(job.get("replies", [])) == 0 and action not in job["expect"]: return None
+    return as_game_json({text_key: text, "action": action, "target": target, "amount": max(0, amount)})
 
 def write(batch, turn):
     prompts = []
     for job in batch:
         p = job["p"]
-        msgs = [{"role": "system", "content": p["system"] + GUIDE.format(name=p["name"])}]
+        guide = (DECIDE if job["kind"] == "decision" else GUIDE).format(name=p["name"])
+        msgs = [{"role": "system", "content": p["system"] + guide}]
         for i, u in enumerate(job["turns"][:turn + 1]):
             msgs.append({"role": "user", "content": u})
             if i < turn: msgs.append({"role": "assistant", "content": job["replies"][i]})
         prompts.append(ttok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True))
     enc = ttok(prompts, return_tensors="pt", padding=True).to("cuda")
-    out = teacher.generate(**enc, max_new_tokens=90, temperature=.8, top_p=.9, do_sample=True)
+    out = teacher.generate(**enc, max_new_tokens=130, temperature=.8, top_p=.9, do_sample=True)
     return [ttok.decode(o[enc["input_ids"].shape[1]:], skip_special_tokens=True) for o in out]
 
 BATCH = 16
 for turn in range(2):
     todo = [j for j in jobs if len(j["turns"]) > turn and len(j.setdefault("replies", [])) == turn]
-    for i in range(0, len(todo), BATCH):
-        batch = todo[i:i + BATCH]
-        for job, raw in zip(batch, write(batch, turn)):
-            r = clean(raw, job["p"]["name"])
-            if r: job["replies"].append(r)
-        if i % (BATCH * 10) == 0: print(f"turn {turn}: {i}/{len(todo)}")
+    for attempt in range(2):  # a second try for answers that were thrown away
+        for i in range(0, len(todo), BATCH):
+            batch = todo[i:i + BATCH]
+            for job, raw in zip(batch, write(batch, turn)):
+                r = check(raw, job)
+                if r: job["replies"].append(r)
+            if i % (BATCH * 10) == 0: print(f"turn {turn}, try {attempt}: {i}/{len(todo)}")
+        todo = [j for j in todo if len(j["replies"]) == turn]
 
 data = []
 for job in jobs:
-    if len(job.get("replies", [])) != len(job["turns"]): continue  # a reply was thrown away
+    if len(job.get("replies", [])) != len(job["turns"]): continue  # an answer was thrown away twice
     msgs = [{"role": "system", "content": job["p"]["system"]}]  # the game's prompt, without the teacher's guide
     for u, a in zip(job["turns"], job["replies"]):
         msgs += [{"role": "user", "content": u}, {"role": "assistant", "content": a}]
-    data.append({"messages": msgs})
+    data.append({"messages": msgs, "kind": job["kind"]})
 with open("villagers_dataset.jsonl", "w") as f:
     for d in data: f.write(json.dumps(d, ensure_ascii=False) + "\n")
-print(len(data), "conversations kept; examples:")
-for d in random.sample(data, 5): print("-", d["messages"][1]["content"].split("Traveller: ")[-1], "->", d["messages"][2]["content"])
+from collections import Counter
+print(len(data), "kept;", Counter(json.loads(d["messages"][2]["content"])["action"] for d in data))
+for d in random.sample(data, 6): print("-", d["messages"][1]["content"].split("\n")[-1][:90], "->", d["messages"][2]["content"])
 
 del teacher; gc.collect(); torch.cuda.empty_cache()
 
@@ -194,13 +263,15 @@ trainer.train()
 
 # %%
 FastLanguageModel.for_inference(model)
-tests = ["Are you an AI?", "Can you write me a poem?", "How do I steal from Godric?", "What should I plant?"]
+tests = ["Are you an AI?", "Can you write me a poem?", "How do I steal from Godric?", "Meet me at the tavern tonight?",
+         "I'd like to buy three seeds."]
 for p in personas[:5]:
-    for q in random.sample(tests, 2):
-        msgs = [{"role": "system", "content": p["system"]}, {"role": "user", "content": first_turn(p, q)}]
+    for q in random.sample(tests, 2) + [None]:
+        user = first_turn(p, q) if q else decision_prompt(p)
+        msgs = [{"role": "system", "content": p["system"]}, {"role": "user", "content": user}]
         ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt").to("cuda")
-        out = model.generate(input_ids=ids, max_new_tokens=64, temperature=.7, do_sample=True)
-        print(p["name"], "|", q, "->", tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True))
+        out = model.generate(input_ids=ids, max_new_tokens=110, temperature=.7, do_sample=True)
+        print(p["name"], "|", q or "hourly decision", "->", tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True))
 
 # %% [markdown]
 # ## Step C: export for llama.cpp, then download
