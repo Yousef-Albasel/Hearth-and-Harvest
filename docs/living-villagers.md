@@ -10,7 +10,7 @@ prices, grumbling, crows and a night thief.
 
 - Needs (0 empty, 1 full): hunger, energy, social, fun. They drain every game hour; sleep refills energy.
   Money is a drive, not a need: the poorer a villager, the more selling crops is worth.
-- Chores (firewood, water, animals) come due every few game hours (`every` in activities.json).
+- Chores (firewood, water) come due every few game hours (`every` in activities.json).
 - When a farmer runs out of jobs, `ScoreOptions` scores every option: sleep, tavern, eat at home,
   chat at the plaza, visit a friend, farm work (by crop urgency), store, sell, buy seeds, each
   activity kind with a free spot, chasing raiders, rest. The winner's jobs go into the normal job
@@ -45,7 +45,7 @@ Clip mapping with the current animations:
 | Argue | Arguing, then Talking2 / Talking |
 | Plant, harvest | Gardening / Pick Fruit, then Plant |
 | Till, chop | Digging (Chopping when added), then Plant |
-| Water, draw water, feed | Watering / DrawWater / Feeding, then Pick Fruit or Plant |
+| Water, draw water | Watering / DrawWater, then Pick Fruit or Plant |
 | Fish | Fishing Idle |
 | Chase raiders | Unarmed Run Forward, Waving |
 | Walk with crops | carrying and walking |

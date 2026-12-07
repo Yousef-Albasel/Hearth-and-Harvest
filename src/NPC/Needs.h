@@ -31,7 +31,7 @@ struct Needs {
     }
 };
 
-// Household chores come due again some hours after they were done (firewood, water, animals).
+// Household chores come due again some hours after they were done (firewood, water).
 struct Chores {
     std::map<std::string, double> lastDone; // chore -> game hours (GameClock::totalHours); missing: never
     // 0 just done .. 1 overdue.

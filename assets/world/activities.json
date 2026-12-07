@@ -9,8 +9,6 @@
                     "fills": { "energy": -0.08 }, "chore": "firewood", "every": 30, "prop": "axe", "open": [7, 18] },
     "draw_water": { "label": "Draw water at the well", "clips": ["DrawWater", "Pick Fruit", "Plant"], "hours": 0.3,
                     "chore": "water", "every": 14, "prop": "bucket", "open": [6, 19] },
-    "feed":       { "label": "Feed the animals", "clips": ["Feeding", "Pick Fruit", "Plant"], "hours": 0.5,
-                    "fills": { "fun": 0.05 }, "chore": "animals", "every": 12, "prop": "basket", "open": [6, 18] },
     "fish":       { "label": "Fish at the pond", "clips": ["Fishing Idle", "Fishing"], "hours": 1.5,
                     "fills": { "fun": 0.35, "hunger": 0.1 }, "prop": "rod", "open": [6, 20] },
     "lean":       { "label": "Watch the village", "clips": ["Idle2", "Idle"], "hours": 0.5,
