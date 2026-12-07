@@ -3,7 +3,10 @@
   "servers": [
     "../tools/llama/llama-server.exe"
   ],
-  "model": "../models/qwen2.5-1.5b-instruct-q4_k_m-00001-of-00001.gguf",
+  "model": [
+    "../models/villagers-q4_k_m.gguf",
+    "../models/qwen2.5-1.5b-instruct-q4_k_m-00001-of-00001.gguf"
+  ],
   "modelDir": "../models",
   "logFile": "../saves/llama-server.log",
   "port": 8089,

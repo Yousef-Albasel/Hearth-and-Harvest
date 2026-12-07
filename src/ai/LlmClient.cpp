@@ -29,7 +29,14 @@ namespace ai {
 
 static void ReadConfig(const json& j, LlmConfig& c) {
     if (j.contains("servers")) c.servers = j.at("servers").get<std::vector<std::string>>();
-    c.model = j.value("model", c.model);
+    // "model" is a path, or a list of paths: the first file that exists wins (the fine-tuned model
+    // first, the stock one as a fallback), so dropping a new .gguf into models/ is enough.
+    if (j.contains("model") && j.at("model").is_array()) {
+        const auto list = j.at("model").get<std::vector<std::string>>();
+        std::error_code ec;
+        for (const auto& m : list) if (std::filesystem::exists(m, ec)) { c.model = m; break; }
+        if (c.model.empty() || !std::filesystem::exists(c.model, ec)) c.model = list.empty() ? c.model : list.back();
+    } else c.model = j.value("model", c.model);
     c.modelDir = j.value("modelDir", c.modelDir);
     c.logFile = j.value("logFile", c.logFile);
     c.port = j.value("port", c.port);

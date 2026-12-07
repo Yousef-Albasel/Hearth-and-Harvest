@@ -4,4 +4,5 @@
 2. **Runtime > Change runtime type > T4 GPU**.
 3. Upload `villagers_dataset.jsonl` with the Files panel (folder icon, left).
 4. **Runtime > Run all** (about 30 minutes). It downloads `villagers-q4_k_m.gguf` at the end.
-5. Put it in `models/` and set `"model": "../models/villagers-q4_k_m.gguf"` in `assets/ai/llm.json`.
+5. Put it in `models/`. The game uses `models/villagers-q4_k_m.gguf` whenever it is there (see `"model"` in
+   `assets/ai/llm.json`), and the stock Qwen model otherwise.
