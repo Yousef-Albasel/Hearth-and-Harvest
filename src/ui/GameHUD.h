@@ -1,6 +1,65 @@
 #pragma once
+#include "ai/Dialogue.h"
+#include "ui/UiInput.h"
+#include "ui/UiPainter.h"
 #include <glm/glm.hpp>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
 class Scene;
-// Play HUD: clock and purse, interaction hints, the trade panel and the chat box.
-// viewProjection: the game camera's, to place speech bubbles over villagers' heads.
-void DrawGameHUD(Scene& scene, const glm::mat4& viewProjection);
+struct GLFWwindow;
+
+// The play HUD, drawn by the game itself (ui/UiPainter), not ImGui: the clock and purse,
+// interaction hints, the trade panel, the conversation panel with its text box, and the
+// speech bubbles over villagers' heads. Presentation only: the talk itself is ai::Dialogue.
+class GameHUD {
+public:
+    // Needs the GL context. Call ui::InstallInput(window) once before ImGui's GLFW backend.
+    void Init(GLFWwindow* window);
+    // Every frame (also in the editor, so typing there never reaches the chat box later).
+    void Draw(Scene& scene, const glm::mat4& viewProjection, int width, int height, bool visible);
+
+    // The pieces, fed plain data (Draw fills these from the scene; tools/hud_preview.cpp uses them directly).
+    struct StatusView { std::string clock; int money = 0, seeds = 0, crops = 0; std::string modelStatus; };
+    struct TradeView { struct Deal { std::string label; int coins; bool possible; }; std::string title; std::vector<Deal> deals; };
+    struct ChatView {
+        std::string name;
+        const std::vector<ai::ChatLine>* lines = nullptr;
+        bool replying = false;
+        std::string modelStatus;    // empty once the model is ready
+        std::string timing;
+    };
+    enum class ChatAction { None, Send, Leave };
+    void BeginFrame(int width, int height, double now);
+    void EndFrame();
+    void Status(const StatusView& view);
+    void Hint(const std::string& hint);
+    void Trade(const TradeView& view);
+    // Applies the frame's typing; Send: say field.text (clear it once the dialogue takes it).
+    ChatAction Chat(const ChatView& view, const ui::InputFrame& input);
+    // age: seconds since the bubble appeared; fade: 0..1 (distance and time left).
+    void SpeechBubble(glm::vec2 anchor, const std::string& name, const std::string& text, float age, float fade);
+    void ThinkingBubble(glm::vec2 anchor);
+    ui::TextField field;
+
+private:
+    GLFWwindow* window = nullptr;
+    ui::UiPainter painter;
+    double now = 0;
+    bool chatWasOpen = false;
+    float chatScroll = 0;           // pixels up from the newest line
+    double chatOpenedAt = 0;
+    struct SeenBubble { std::string text; double since = 0; };
+    std::map<std::string, SeenBubble> seenBubbles;
+    std::unordered_map<std::string, std::vector<std::string>> wrapCache;
+    float s = 1;                    // HUD scale
+
+    const std::vector<std::string>& Wrapped(ui::FontId font, const std::string& text, float width);
+    float KeyCap(glm::vec2 pos, const std::string& key, float alpha);
+    void DrawChat(Scene& scene, const ui::InputFrame& input);
+    void DrawBubbles(Scene& scene, const glm::mat4& viewProjection);
+    void DrawBubble(glm::vec2 anchor, const std::string& name, const std::vector<std::string>& lines,
+                    size_t reveal, float alpha, float rise, bool thinking);
+};

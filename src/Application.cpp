@@ -16,6 +16,7 @@ int main() {
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     ImGui::GetIO().IniFilename = "hearth-editor.ini";
     EditorLayer::ApplyTheme();
+    ui::InstallInput(window.GetWindow()); // the play HUD's keys; ImGui chains to these callbacks
     ImGui_ImplGlfw_InitForOpenGL(window.GetWindow(), true);
     ImGui_ImplOpenGL3_Init("#version 330");
     {
@@ -24,6 +25,7 @@ int main() {
         EditorLayer editor;
         Camera gameCamera({0, 2.3f, 6}, {0, 0, -1}, {0, 1, 0});
         PlayerInput playerInput;
+        GameHUD hud; hud.Init(window.GetWindow());
         float previous = static_cast<float>(glfwGetTime());
         while (!window.shouldClose()) {
             glfwPollEvents();
@@ -43,7 +45,7 @@ int main() {
             if (!state.enabled) gameCamera.setCameraPos(scene.player.GetEyePosition());
             renderer.Render(scene, state.enabled ? state.camera : gameCamera, width, height, state.enabled);
             if (state.enabled) { glViewport(0, 0, width, height); glClearColor(.04f,.05f,.06f,1); glClear(GL_COLOR_BUFFER_BIT); }
-            else DrawGameHUD(scene, renderer.Projection(width, height) * gameCamera.getViewMatrix());
+            hud.Draw(scene, renderer.Projection(width, height) * gameCamera.getViewMatrix(), width, height, !state.enabled);
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             glfwSwapBuffers(window.GetWindow());

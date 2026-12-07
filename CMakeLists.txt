@@ -98,6 +98,11 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         $<TARGET_FILE_DIR:${PROJECT_NAME}>
 )
 
+# Offscreen pictures of the play HUD with sample data (build/bin/Debug/hud-preview.exe, run from build).
+add_executable(hud-preview tools/hud_preview.cpp)
+target_link_libraries(hud-preview PRIVATE GameRuntime)
+set_target_properties(hud-preview PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 # Set output directories
 set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
