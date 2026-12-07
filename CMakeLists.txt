@@ -99,8 +99,10 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 )
 
 # Offscreen pictures of the play HUD with sample data (build/bin/Debug/hud-preview.exe, run from build).
-add_executable(hud-preview tools/hud_preview.cpp)
-target_link_libraries(hud-preview PRIVATE GameRuntime)
+# It builds the HUD's own sources (not the whole game), so it works while the game is mid-change.
+add_executable(hud-preview tools/hud_preview.cpp src/ui/GameHUD.cpp src/ui/HudArt.cpp src/ui/UiPainter.cpp src/ui/UiInput.cpp)
+target_include_directories(hud-preview PRIVATE src src/vendor dep dep/glfw/include dep/glew/include)
+target_link_libraries(hud-preview PRIVATE ModelRuntime)
 set_target_properties(hud-preview PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Runs the village headless for a while and saves pictures (build/bin/Debug/village-shot.exe <script>, run from build).

@@ -57,7 +57,7 @@ private:
     float s = 1;                    // HUD scale
 
     const std::vector<std::string>& Wrapped(ui::FontId font, const std::string& text, float width);
-    float KeyCap(glm::vec2 pos, const std::string& key, float alpha);
+    float KeyCap(glm::vec2 pos, const std::string& key, float alpha, ui::FontId font = ui::FontId::Small, float height = 0);
     void DrawChat(Scene& scene, const ui::InputFrame& input);
     void DrawBubbles(Scene& scene, const glm::mat4& viewProjection);
     void DrawBubble(glm::vec2 anchor, const std::string& name, const std::vector<std::string>& lines,

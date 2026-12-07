@@ -13,7 +13,7 @@ class Shader;
 // Coordinates are framebuffer pixels, origin top-left.
 namespace ui {
 
-enum class FontId { Body, Bold, Italic, Small, BubbleText, BubbleName, Count };
+enum class FontId { Body, Bold, Italic, Small, BubbleText, BubbleName, Title, Count };
 
 struct Font {
     struct Glyph { float u0, v0, u1, v1, x0, y0, x1, y1, advance; };
@@ -45,6 +45,11 @@ public:
     // A box with rounded corners; top and bottom colours make a vertical gradient.
     void Box(glm::vec2 min, glm::vec2 max, float radius, glm::vec4 top, glm::vec4 bottom);
     void Box(glm::vec2 min, glm::vec2 max, float radius, glm::vec4 color) { Box(min, max, radius, color, color); }
+    // A rounded box turned by angle (radians) around its centre: leaves, rays, stems.
+    void RotatedBox(glm::vec2 centre, glm::vec2 half, float radius, float angle, glm::vec4 top, glm::vec4 bottom);
+    void RotatedBox(glm::vec2 centre, glm::vec2 half, float radius, float angle, glm::vec4 color) { RotatedBox(centre, half, radius, angle, color, color); }
+    void Circle(glm::vec2 centre, float r, glm::vec4 top, glm::vec4 bottom) { Box(centre - r, centre + r, r, top, bottom); }
+    void Circle(glm::vec2 centre, float r, glm::vec4 color) { Box(centre - r, centre + r, r, color, color); }
     // A soft shadow under a box: blur is in pixels.
     void Shadow(glm::vec2 min, glm::vec2 max, float radius, float blur, glm::vec4 color);
     // A filled triangle with smooth edges; the edge a-b is left hard (where it joins a box).

@@ -31,7 +31,8 @@ const FontSpec Specs[int(FontId::Count)] = {
     {{"ui-italic.ttf", "georgiai.ttf", "segoeuii.ttf"}, 17},  // Italic
     {{"ui-small.ttf", "segoeui.ttf", "georgia.ttf"}, 14},     // Small
     {{"ui-regular.ttf", "georgia.ttf", "segoeui.ttf"}, 17},   // BubbleText
-    {{"ui-small-bold.ttf", "segoeuib.ttf", "georgiab.ttf"}, 13.5f}, // BubbleName
+    {{"ui-bold.ttf", "georgiab.ttf", "segoeuib.ttf"}, 15},    // BubbleName
+    {{"ui-bold.ttf", "georgiab.ttf", "segoeuib.ttf"}, 28},    // Title
 };
 
 std::vector<unsigned char> ReadFile(const std::string& path) {
@@ -309,6 +310,19 @@ void UiPainter::Box(glm::vec2 min, glm::vec2 max, float radius, glm::vec4 top, g
     };
     const Vertex a = vertex(min.x - pad, min.y - pad), b = vertex(max.x + pad, min.y - pad),
                  c = vertex(max.x + pad, max.y + pad), d = vertex(min.x - pad, max.y + pad);
+    vertices.insert(vertices.end(), {a, b, c, a, c, d});
+}
+
+void UiPainter::RotatedBox(glm::vec2 centre, glm::vec2 half, float radius, float angle, glm::vec4 top, glm::vec4 bottom) {
+    radius = std::min(radius, std::min(half.x, half.y));
+    const glm::vec4 shape{half, radius, .6f};
+    const float pad = 1, cs = std::cos(angle), sn = std::sin(angle);
+    auto vertex = [&](float lx, float ly) {
+        const float t = std::clamp((ly + half.y) / (2 * half.y), 0.0f, 1.0f);
+        return Vertex{{centre.x + lx * cs - ly * sn, centre.y + lx * sn + ly * cs}, {}, glm::mix(top, bottom, t), shape, {lx, ly, 1}};
+    };
+    const float x = half.x + pad, y = half.y + pad;
+    const Vertex a = vertex(-x, -y), b = vertex(x, -y), c = vertex(x, y), d = vertex(-x, y);
     vertices.insert(vertices.end(), {a, b, c, a, c, d});
 }
 

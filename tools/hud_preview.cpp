@@ -3,6 +3,7 @@
 // Run from build: bin\Debug\hud-preview.exe  ->  hud-chat.png, hud-explore.png, hud-1080p.png
 #include "Vendor/Window.h"
 #include "ui/GameHUD.h"
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -57,8 +58,8 @@ struct Target {
     ~Target() { glBindFramebuffer(GL_FRAMEBUFFER, 0); glDeleteTextures(1, &color); glDeleteFramebuffers(1, &fbo); }
 };
 
+// A stand-in for the 3D world: sky and grass by scissored clears (the HUD painter draws only the HUD).
 void Scenery(int w, int h) {
-    // Sky and grass by scissored clears (the HUD painter draws only the HUD).
     glEnable(GL_SCISSOR_TEST);
     const int bands = 24;
     for (int i = 0; i < bands; ++i) {
@@ -74,7 +75,6 @@ void Scenery(int w, int h) {
 void Shoot(GameHUD& hud, int w, int h, const char* path, bool chat, bool replying = false) {
     Target target(w, h);
     glViewport(0, 0, w, h);
-    Scenery(w, h);
     static std::vector<ai::ChatLine> lines = {
         {false, "(Bram looks up from the fence he is mending.)"},
         {true, "Morning, Bram! How are the turnips coming along?"},
@@ -85,7 +85,7 @@ void Shoot(GameHUD& hud, int w, int h, const char* path, bool chat, bool replyin
     GameHUD::ChatView view{"Bram", &lines, replying, "", "first word 0.31 s, 42 tok/s"};
     // Two frames: the first opens the chat (ignoring that frame's keys), the second types into it.
     for (int frame = 0; frame < 2; ++frame) {
-        if (frame == 1) Scenery(w, h);
+        Scenery(w, h);
         hud.BeginFrame(w, h, 10.0 + frame * 1.2);
         hud.SpeechBubble({w * .22f, h * .40f}, "Edda", "Did you hear? Wren was seen by the mill again after dark.", 3.0f, .95f);
         hud.SpeechBubble({w * .80f, h * .36f}, "Hal", "Hm. I'll keep an eye on the mill tonight.", 1.0f, .7f);
@@ -96,8 +96,8 @@ void Shoot(GameHUD& hud, int w, int h, const char* path, bool chat, bool replyin
             if (frame == 1) input.keys.push_back({0, 0, "Some bread from the tavern would do"});
             hud.Chat(view, input);
         } else {
-            hud.Trade({"Godric's stall", {{"Sell all crops (3)", 36, true}, {"Sell 1 crop", 12, true},
-                                          {"Buy 1 seed", -2, true}, {"Buy 5 seeds", -10, false}}});
+            hud.Trade({"Godric\xE2\x80\x99s Stall", {{"Sell all crops (3)", 36, true}, {"Sell 1 crop", 12, true},
+                                                   {"Buy 1 seed", -2, true}, {"Buy 5 seeds", -10, false}}});
             hud.Hint("[E] Talk to Bram");
         }
         hud.EndFrame();

@@ -1,12 +1,13 @@
 #include "GameHUD.h"
-#include "scene/Scene.h"
-#include "NPC/NPC.h"
+#include "ui/HudArt.h"
+#include <cstdlib>
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
 
 using ui::FontId;
+namespace art = ui::art;
 
 namespace {
 glm::vec4 Rgb(int r, int g, int b, float a = 1) { return {r / 255.0f, g / 255.0f, b / 255.0f, a}; }
@@ -47,13 +48,13 @@ const std::vector<std::string>& GameHUD::Wrapped(FontId font, const std::string&
 }
 
 // A key drawn as a little raised key cap; returns its width.
-float GameHUD::KeyCap(glm::vec2 pos, const std::string& key, float alpha) {
-    const auto& font = painter.GetFont(FontId::Small);
-    const float h = std::round(font.lineHeight + 3 * s);
-    const float w = std::max(h, std::round(painter.TextWidth(FontId::Small, key) + 12 * s));
+float GameHUD::KeyCap(glm::vec2 pos, const std::string& key, float alpha, FontId fontId, float height) {
+    const auto& font = painter.GetFont(fontId);
+    const float h = height > 0 ? height : std::round(font.lineHeight + 3 * s);
+    const float w = std::max(h, std::round(painter.TextWidth(fontId, key) + 12 * s));
     painter.Box(pos + glm::vec2(0, 2 * s), pos + glm::vec2(w, h + 2 * s), 5 * s, Rgb(120, 100, 76, alpha));
     painter.Box(pos, pos + glm::vec2(w, h), 5 * s, Rgb(255, 250, 238, alpha), Rgb(226, 212, 186, alpha));
-    painter.Text(FontId::Small, {pos.x + (w - painter.TextWidth(FontId::Small, key)) * .5f, pos.y + (h - font.lineHeight) * .5f + .5f * s},
+    painter.Text(fontId, {pos.x + (w - painter.TextWidth(fontId, key)) * .5f, pos.y + (h - font.lineHeight) * .5f + .5f * s},
         key, Rgb(52, 38, 26, alpha));
     return w;
 }
@@ -65,78 +66,48 @@ void GameHUD::BeginFrame(int width, int height, double time) {
 }
 void GameHUD::EndFrame() { painter.End(); }
 
-void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int height, bool visible) {
-    const ui::InputFrame input = ui::TakeInput();
-    if (!visible || width <= 0 || height <= 0) { chatWasOpen = false; return; }
-    BeginFrame(width, height, glfwGetTime());
-    DrawBubbles(scene, viewProjection);
-    Status({scene.clock.Label(), scene.purse.money, scene.purse.seeds, scene.purse.crops,
-            scene.dialogue.ModelReady() ? "" : scene.dialogue.ModelStatus()});
-    if (scene.tradeOpen) {
-        const NPC* merchant = scene.Merchant();
-        TradeView trade{(merchant ? merchant->GetTraits().name : std::string("Market")) + "'s stall", {}};
-        for (const auto& d : scene.TradeDeals()) trade.deals.push_back({d.label, d.coins, d.possible});
-        Trade(trade);
-    }
-    if (scene.dialogue.IsOpen()) DrawChat(scene, input);
-    else {
-        chatWasOpen = false;
-        const auto p = scene.player.GetPosition();
-        std::string hint = scene.interactionMessage;
-        if (hint.empty()) hint = scene.TradeHint();
-        if (hint.empty()) hint = scene.TalkHint();
-        if (hint.empty()) hint = scene.farm.GetInteractionHint(p.x, p.z);
-        if (!hint.empty()) Hint(hint);
-    }
-    EndFrame();
-}
 
-void GameHUD::DrawChat(Scene& scene, const ui::InputFrame& input) {
-    auto& dialogue = scene.dialogue;
-    const ChatView view{dialogue.PartnerName(scene), &dialogue.Lines(), dialogue.Replying(),
-                        dialogue.ModelReady() ? "" : dialogue.ModelStatus(), dialogue.LastTiming()};
-    switch (Chat(view, input)) {
-    case ChatAction::Send: if (dialogue.Send(scene, field.text)) field.Clear(); break;
-    case ChatAction::Leave: dialogue.Close(scene); break;
-    default: break;
-    }
-}
-
-// Top right: the time of day, and the player's coins (only money for now; seeds and crops show elsewhere).
+// Top right: a sun or moon with the time and day, a gold rule, then the player's coins
+// (only money for now; seeds and crops show elsewhere). A laurel sprig hangs off its left edge.
 void GameHUD::Status(const StatusView& view) {
     const std::string& label = view.clock; // "Day 3, 08:15"
     const size_t comma = label.find(", ");
     const std::string day = comma == std::string::npos ? "" : label.substr(0, comma);
     const std::string time = comma == std::string::npos ? label : label.substr(comma + 2);
+    const int hour = std::atoi(time.c_str());
     const auto& bold = painter.GetFont(FontId::Bold);
     const auto& body = painter.GetFont(FontId::Body);
-    const auto& small = painter.GetFont(FontId::Small);
-    const float pad = 14 * s, gap = 8 * s, icon = std::round(body.lineHeight * .72f);
+    const float pad = 18 * s, gap = 10 * s, icon = std::round(bold.lineHeight * 1.05f);
     const std::string coins = std::to_string(view.money) + (view.money == 1 ? " coin" : " coins");
-    const float rowW = icon + 7 * s + painter.TextWidth(FontId::Body, coins);
-    const float headW = painter.TextWidth(FontId::Bold, time) + gap + painter.TextWidth(FontId::Small, day);
-    const float w = std::max(rowW, headW) + pad * 2, h = pad * 1.5f + bold.lineHeight + body.lineHeight;
-    const glm::vec2 max{painter.Width() - 18 * s, 18 * s + h}, min{max.x - w, 18 * s};
-    painter.Shadow(min + glm::vec2(0, 4 * s), max + glm::vec2(0, 4 * s), 12 * s, 14 * s, Rgb(0, 0, 0, .35f));
-    painter.Box(min, max, 12 * s, Brass);
-    painter.Box(min + 1.5f * s, max - 1.5f * s, 10.5f * s, PanelTop, PanelBottom);
+    const float coinIcon = std::round(body.lineHeight * .85f);
+    const float rowW = coinIcon + 8 * s + painter.TextWidth(FontId::Body, coins);
+    const float headW = icon + gap + painter.TextWidth(FontId::Bold, time) + gap * 1.4f + painter.TextWidth(FontId::Body, day);
+    const float w = std::round(std::max(rowW, headW) + pad * 2);
+    const float h = std::round(pad * 1.2f + bold.lineHeight + 14 * s + body.lineHeight + pad * .9f);
+    const glm::vec2 max{painter.Width() - 20 * s, 18 * s + h}, min{max.x - w, 18 * s};
+    art::Sprig(painter, {min.x + 6 * s, min.y + h * .62f}, 3.14159f * .95f, 34 * s, .9f, s, art::Rgb(150, 178, 82), art::Rgb(78, 110, 44));
+    art::Sprig(painter, {min.x + 6 * s, min.y + h * .62f}, 3.14159f * 1.15f, 26 * s, -.6f, s, art::Rgb(150, 178, 82), art::Rgb(78, 110, 44));
+    art::Frame(painter, min, max, 14 * s, s);
     float x = min.x + pad;
-    const float headY = min.y + pad * .7f;
-    x += painter.Text(FontId::Bold, {x, headY}, time, Cream) + gap;
-    painter.Text(FontId::Small, {x, headY + bold.ascent - small.ascent}, day, Muted);
-    // A gold coin: rim, face and a small shine, then the amount in words.
-    x = min.x + pad;
-    const float rowY = headY + bold.lineHeight;
-    const glm::vec2 c{x + icon * .5f, rowY + body.lineHeight * .5f};
-    painter.Box(c - icon * .5f, c + icon * .5f, icon * .5f, Rgb(150, 104, 30));
-    painter.Box(c - icon * .5f + 1.5f * s, c + icon * .5f - 1.5f * s, icon * .5f, Rgb(252, 214, 104), Rgb(222, 164, 52));
-    painter.Box(c - icon * .22f, c + icon * .22f, icon * .22f, Rgb(255, 236, 160, .55f));
-    painter.Text(FontId::Body, {x + icon + 7 * s, rowY + s}, coins, Rgb(240, 204, 120));
+    const float headY = min.y + pad * .75f;
+    const glm::vec2 iconCentre{x + icon * .5f, headY + bold.lineHeight * .5f};
+    if (hour >= 6 && hour < 19) art::Sun(painter, iconCentre, icon);
+    else art::Moon(painter, iconCentre, icon, art::Rgb(80, 52, 33));
+    x += icon + gap;
+    x += painter.Text(FontId::Bold, {x, headY + s}, time, Cream) + gap * 1.4f;
+    painter.Text(FontId::Body, {x, headY + s + bold.ascent - body.ascent}, day, Rgb(246, 234, 210, .8f));
+    const float ruleY = std::round(headY + bold.lineHeight + 7 * s);
+    art::Divider(painter, min.x + pad * .8f, max.x - pad * .8f, ruleY, s);
+    const float rowY = ruleY + 7 * s;
+    x = std::round((min.x + max.x - rowW) * .5f);
+    art::Coin(painter, {x + coinIcon * .5f, rowY + body.lineHeight * .5f}, coinIcon);
+    painter.Text(FontId::Body, {x + coinIcon + 8 * s, rowY + s}, coins, Rgb(244, 208, 126));
     if (!view.modelStatus.empty())
-        painter.Text(FontId::Small, {max.x - painter.TextWidth(FontId::Small, view.modelStatus), max.y + 8 * s}, view.modelStatus, Muted);
+        painter.Text(FontId::Small, {max.x - painter.TextWidth(FontId::Small, view.modelStatus), max.y + 12 * s}, view.modelStatus, Muted);
 }
 
-// Bottom centre: "[E] Plant Seeds" becomes a key cap and its action.
+// Bottom centre: "[E] Plant Seeds" becomes a key cap and its action on a brass-edged plate
+// between two laurel sprigs.
 void GameHUD::Hint(const std::string& hint) {
     std::string key, text = hint;
     if (hint.size() > 3 && hint[0] == '[') {
@@ -148,53 +119,93 @@ void GameHUD::Hint(const std::string& hint) {
         }
     }
     const auto& body = painter.GetFont(FontId::Body);
-    const auto& small = painter.GetFont(FontId::Small);
-    const float capW = key.empty() ? 0 : std::max(small.lineHeight + 3 * s, painter.TextWidth(FontId::Small, key) + 12 * s) + 10 * s;
-    const float w = capW + painter.TextWidth(FontId::Body, text) + 36 * s, h = body.lineHeight + 16 * s;
-    const glm::vec2 min{std::round((painter.Width() - w) * .5f), painter.Height() - 44 * s - h};
+    const float capH = std::round(body.lineHeight + 4 * s);
+    const float capW = key.empty() ? 0 : std::max(capH, painter.TextWidth(FontId::Bold, key) + 16 * s) + 14 * s;
+    const float h = std::round(body.lineHeight + 26 * s);
+    const float w = std::round(capW + painter.TextWidth(FontId::Body, text) + 52 * s);
+    const glm::vec2 min{std::round((painter.Width() - w) * .5f), painter.Height() - 40 * s - h};
     const glm::vec2 max = min + glm::vec2(w, h);
-    painter.Shadow(min + glm::vec2(0, 3 * s), max + glm::vec2(0, 3 * s), h * .5f, 12 * s, Rgb(0, 0, 0, .3f));
-    painter.Box(min, max, h * .5f, Rgb(36, 27, 19, .82f), Rgb(24, 18, 13, .86f));
-    float x = min.x + 18 * s;
-    if (!key.empty()) x += KeyCap({x, min.y + (h - small.lineHeight - 3 * s) * .5f - s}, key, 1) + 10 * s;
-    painter.Text(FontId::Body, {x, min.y + (h - body.lineHeight) * .5f + s}, text, Cream);
+    const glm::vec4 light = art::Rgb(150, 178, 82), dark = art::Rgb(78, 110, 44);
+    const float midY = min.y + h * .5f;
+    for (int side : {-1, 1}) {
+        const float x = side < 0 ? min.x + 8 * s : max.x - 8 * s;
+        const float out = side < 0 ? 3.14159f : 0.0f;
+        art::Sprig(painter, {x, midY + 3 * s}, out - side * .35f, 36 * s, side * -.5f, s, light, dark);
+        art::Sprig(painter, {x, midY + 3 * s}, out + side * .35f, 28 * s, side * .4f, s, light, dark);
+    }
+    art::Plate(painter, min, max, s, art::Rgb(78, 48, 28, .97f), art::Rgb(50, 30, 18, .97f));
+    float x = min.x + 26 * s;
+    if (!key.empty()) x += KeyCap({x, midY - capH * .5f - s}, key, 1, FontId::Bold, capH) + 14 * s;
+    painter.Text(FontId::Body, {x, midY - body.lineHeight * .5f + s}, text, Cream);
 }
 
-// The merchant's stall: one row per deal, 1-4 to pick, E to close.
+// The merchant's stall under a striped awning: a title between gold sprigs, then one row per deal
+// with its icon and key (1-4 picks it), and E to close.
 void GameHUD::Trade(const TradeView& view) {
     const std::string& title = view.title;
     const auto& deals = view.deals;
     const auto& body = painter.GetFont(FontId::Body);
-    const auto& bold = painter.GetFont(FontId::Bold);
-    const float pad = 18 * s, rowH = body.lineHeight + 10 * s;
-    float labelW = painter.TextWidth(FontId::Bold, title);
-    for (const auto& d : deals) labelW = std::max(labelW, painter.TextWidth(FontId::Body, d.label) + 140 * s);
-    const float w = labelW + pad * 2;
-    const float h = pad + bold.lineHeight + 10 * s + rowH * deals.size() + 12 * s + body.lineHeight + pad * .6f;
+    const auto& titleFont = painter.GetFont(FontId::Title);
+    const auto& small = painter.GetFont(FontId::Small);
+    const float pad = 28 * s, rowH = std::round(body.lineHeight + 18 * s), icon = std::round(rowH * .72f);
+    const float titleW = painter.TextWidth(FontId::Title, title);
+    float rowsW = titleW + 90 * s;
+    for (const auto& d : deals) rowsW = std::max(rowsW, icon + painter.TextWidth(FontId::Body, d.label) + 170 * s);
+    const float w = std::round(rowsW + pad * 2);
+    const float awningH = 50 * s;
+    const float h = std::round(awningH * .5f + titleFont.lineHeight + 16 * s + rowH * deals.size() + 14 * s + small.lineHeight + pad * .8f);
     // Above the hint line, which still shows what a deal did ("Sold 3 crops for 36 coins").
-    const glm::vec2 min{std::round((painter.Width() - w) * .5f), painter.Height() - 110 * s - h};
+    const glm::vec2 min{std::round((painter.Width() - w) * .5f), painter.Height() - 124 * s - h};
     const glm::vec2 max = min + glm::vec2(w, h);
-    painter.Shadow(min + glm::vec2(0, 6 * s), max + glm::vec2(0, 6 * s), 16 * s, 20 * s, Rgb(0, 0, 0, .45f));
-    painter.Box(min, max, 16 * s, Brass);
-    painter.Box(min + 1.5f * s, max - 1.5f * s, 14.5f * s, PanelTop, PanelBottom);
-    float y = min.y + pad;
-    painter.Text(FontId::Bold, {min.x + pad, y}, title, Rgb(240, 200, 130));
-    y += bold.lineHeight + 10 * s;
+    const glm::vec4 leafLight = art::Rgb(150, 178, 82), leafDark = art::Rgb(78, 110, 44);
+    art::Sprig(painter, {min.x + 10 * s, max.y - 10 * s}, 3.14159f * .8f, 34 * s, .7f, s, leafLight, leafDark);
+    art::Sprig(painter, {max.x - 10 * s, max.y - 10 * s}, 3.14159f * .2f, 34 * s, -.7f, s, leafLight, leafDark);
+    art::Frame(painter, min, max, 20 * s, s);
+    const float awningW = std::round(std::min(w * .46f, 230 * s));
+    art::Awning(painter, {(min.x + max.x - awningW) * .5f, min.y - awningH * .5f}, {(min.x + max.x + awningW) * .5f, min.y + awningH * .5f}, s);
+
+    float y = min.y + awningH * .5f + 6 * s;
+    const float cx = (min.x + max.x) * .5f;
+    const glm::vec4 gold = Rgb(244, 204, 132), goldDark = Rgb(190, 136, 56);
+    painter.Text(FontId::Title, {cx - titleW * .5f, y}, title, gold);
+    const float sprigY = y + titleFont.lineHeight * .72f;
+    art::Sprig(painter, {cx - titleW * .5f - 14 * s, sprigY}, -3.14159f * .62f, 26 * s, .8f, s, gold, goldDark);
+    art::Sprig(painter, {cx + titleW * .5f + 14 * s, sprigY}, -3.14159f * .38f, 26 * s, -.8f, s, gold, goldDark);
+    y += titleFont.lineHeight + 2 * s;
+    art::Divider(painter, cx - titleW * .5f, cx + titleW * .5f, y, s);
+    y += 12 * s;
+
+    const glm::vec2 listMin{min.x + pad * .6f, y}, listMax{max.x - pad * .6f, y + rowH * deals.size()};
+    painter.Box(listMin - 1.0f * s, listMax + 1.0f * s, 9 * s, Rgb(214, 162, 88, .35f));
+    painter.Box(listMin, listMax, 8 * s, Rgb(40, 24, 14, .6f), Rgb(32, 19, 11, .6f));
     for (size_t i = 0; i < deals.size(); ++i) {
         const auto& d = deals[i];
-        const float alpha = d.possible ? 1 : .38f;
-        if (i % 2 == 0) painter.Box({min.x + pad * .5f, y}, {max.x - pad * .5f, y + rowH}, 8 * s, Rgb(255, 236, 200, .05f));
-        const float textY = y + (rowH - body.lineHeight) * .5f + s;
-        const float cap = KeyCap({min.x + pad, y + (rowH - painter.GetFont(FontId::Small).lineHeight - 3 * s) * .5f - s}, std::to_string(i + 1), alpha);
-        painter.Text(FontId::Body, {min.x + pad + cap + 12 * s, textY}, d.label, Fade(Cream, alpha));
+        const float alpha = d.possible ? 1 : .4f;
+        if (i > 0) painter.Box({listMin.x + 8 * s, y - .5f * s}, {listMax.x - 8 * s, y + .5f * s}, .5f * s, Rgb(214, 162, 88, .22f));
+        const float midY = y + rowH * .5f;
+        const glm::vec2 iconCentre{listMin.x + 14 * s + icon * .5f, midY};
+        if (d.label.rfind("Sell", 0) == 0) art::Wheat(painter, iconCentre, icon, alpha);
+        else art::SeedBag(painter, iconCentre, icon, alpha);
+        // The deal's key on a small badge at the icon's corner.
+        const std::string digit = std::to_string(i + 1);
+        const float badge = std::round(small.lineHeight * .95f);
+        const glm::vec2 bc = iconCentre + glm::vec2(icon * .42f, icon * .34f);
+        painter.Circle(bc, badge * .5f + 1.2f * s, Rgb(60, 36, 20, alpha));
+        painter.Circle(bc, badge * .5f, Rgb(255, 248, 232, alpha), Rgb(222, 204, 172, alpha));
+        painter.Text(FontId::Small, {bc.x - painter.TextWidth(FontId::Small, digit) * .5f, bc.y - small.lineHeight * .5f + .5f * s}, digit,
+            Rgb(60, 40, 24, alpha));
+        const float textY = midY - body.lineHeight * .5f + s;
+        painter.Text(FontId::Body, {listMin.x + 30 * s + icon, textY}, d.label, Fade(Cream, alpha));
         const std::string coins = (d.coins >= 0 ? "+" : "") + std::to_string(d.coins) + " coins";
-        painter.Text(FontId::Body, {max.x - pad - painter.TextWidth(FontId::Body, coins), textY}, coins,
-            Fade(d.coins >= 0 ? Rgb(160, 214, 120) : Rgb(236, 150, 120), alpha));
+        painter.Text(FontId::Body, {listMax.x - 14 * s - painter.TextWidth(FontId::Body, coins), textY}, coins,
+            Fade(d.coins >= 0 ? Rgb(168, 220, 110) : Rgb(240, 132, 104), alpha));
         y += rowH;
     }
     y += 12 * s;
-    const float cap = KeyCap({min.x + pad, y}, "E", .9f);
-    painter.Text(FontId::Small, {min.x + pad + cap + 8 * s, y + 2 * s}, "Close", Muted);
+    const float capH = std::round(small.lineHeight + 3 * s);
+    const float closeW = capH + 8 * s + painter.TextWidth(FontId::Small, "Close");
+    const float cap = KeyCap({cx - closeW * .5f, y}, "E", .9f);
+    painter.Text(FontId::Small, {cx - closeW * .5f + cap + 8 * s, y + 2 * s}, "Close", Muted);
 }
 
 // The conversation: the exchange so far as speech pills (theirs left, yours right), the reply as it
@@ -217,22 +228,18 @@ GameHUD::ChatAction GameHUD::Chat(const ChatView& view, const ui::InputFrame& in
     const float logH = std::round(std::min(260 * s, H * .36f));
     const float inputH = std::round(body.lineHeight + 18 * s);
     const float plateH = std::round(bold.lineHeight + 10 * s);
-    const float panelH = plateH * .55f + 8 * s + logH + 12 * s + inputH + 10 * s + small.lineHeight + 3 * s + pad * .8f;
+    const float panelH = plateH * .55f + 8 * s + logH + 12 * s + inputH + 10 * s + small.lineHeight + 3 * s + pad * 1.25f;
     const float appear = EaseOut(float(now - chatOpenedAt) / .22f);
     const float bottom = std::round(H - 22 * s + (1 - appear) * 36 * s);
     const glm::vec2 min{std::round((W - width) * .5f), bottom - panelH}, max{min.x + width, bottom};
 
-    // Panel, brass edged, with the villager's name plate over its top edge.
-    painter.Shadow(min + glm::vec2(0, 8 * s), max + glm::vec2(0, 8 * s), 18 * s, 26 * s, Rgb(0, 0, 0, .5f * appear));
-    painter.Box(min, max, 18 * s, Fade(Brass, appear));
-    painter.Box(min + 1.5f * s, max - 1.5f * s, 16.5f * s, Fade(PanelTop, appear), Fade(PanelBottom, appear));
-    painter.Box({min.x + 20 * s, min.y + 2.5f * s}, {max.x - 20 * s, min.y + 3.5f * s}, .5f * s, Rgb(255, 225, 170, .10f * appear));
-    const float nameW = painter.TextWidth(FontId::Bold, name);
-    const glm::vec2 plateMin{min.x + 26 * s, min.y - plateH * .45f}, plateMax{plateMin.x + nameW + 34 * s, plateMin.y + plateH};
-    painter.Shadow(plateMin + glm::vec2(0, 3 * s), plateMax + glm::vec2(0, 3 * s), plateH * .5f, 8 * s, Rgb(0, 0, 0, .4f * appear));
-    painter.Box(plateMin, plateMax, plateH * .5f, Rgb(92, 62, 36, appear));
-    painter.Box(plateMin + 1.5f * s, plateMax - 1.5f * s, plateH * .5f - 1.5f * s, Rgb(236, 190, 112, appear), Rgb(196, 138, 70, appear));
-    painter.Text(FontId::Bold, {plateMin.x + 17 * s, plateMin.y + (plateH - bold.lineHeight) * .5f + s}, name, Rgb(46, 30, 16, appear));
+    // The framed panel, with the villager's name plate (and a wheat sprig) over its top edge.
+    art::Frame(painter, min, max, 20 * s, s, appear);
+    const float nameW = painter.TextWidth(FontId::Bold, name), wheat = plateH * .62f;
+    const glm::vec2 plateMin{min.x + 28 * s, min.y - plateH * .45f}, plateMax{plateMin.x + nameW + wheat + 44 * s, plateMin.y + plateH};
+    art::Plate(painter, plateMin, plateMax, s, art::Rgb(120, 70, 38, appear), art::Rgb(84, 48, 26, appear), appear);
+    art::Wheat(painter, {plateMin.x + 16 * s + wheat * .5f, plateMin.y + plateH * .5f}, wheat, appear);
+    painter.Text(FontId::Bold, {plateMin.x + 24 * s + wheat, plateMin.y + (plateH - bold.lineHeight) * .5f + s}, name, Rgb(250, 236, 206, appear));
     if (!view.modelStatus.empty())
         painter.Text(FontId::Small, {max.x - pad - painter.TextWidth(FontId::Small, view.modelStatus), min.y + 10 * s}, view.modelStatus,
             Rgb(240, 160, 110, .9f * appear));
@@ -364,12 +371,12 @@ void GameHUD::DrawBubble(glm::vec2 anchor, const std::string& name, const std::v
                          size_t reveal, float alpha, float rise, bool thinking) {
     const auto& font = painter.GetFont(FontId::BubbleText);
     const auto& tagFont = painter.GetFont(FontId::BubbleName);
-    const float padX = 12 * s, padY = 8 * s, tail = 15 * s, radius = 12 * s, half = 11 * s;
+    const float padX = 16 * s, padY = 10 * s, tail = 15 * s, radius = 14 * s, half = 11 * s;
     float textW = thinking ? 40 * s : 0;
     for (const auto& l : lines) textW = std::max(textW, painter.TextWidth(FontId::BubbleText, l));
-    const float tagH = std::round(tagFont.lineHeight + 4 * s);
-    const float tagW = name.empty() ? 0 : painter.TextWidth(FontId::BubbleName, name) + 16 * s;
-    const float top = name.empty() ? padY : tagH * .5f + 4 * s;
+    const float tagH = std::round(tagFont.lineHeight + 9 * s), wheat = std::round(tagH * .55f);
+    const float tagW = name.empty() ? 0 : painter.TextWidth(FontId::BubbleName, name) + wheat + 30 * s;
+    const float top = name.empty() ? padY : tagH * .5f + 5 * s;
     const float w = std::round(std::max(textW + padX * 2, tagW + 20 * s));
     const float h = std::round(top + (thinking ? font.lineHeight : lines.size() * font.lineHeight) + padY);
     anchor = glm::round(anchor - glm::vec2(0, rise));
@@ -378,20 +385,28 @@ void GameHUD::DrawBubble(glm::vec2 anchor, const std::string& name, const std::v
     const glm::vec2 min{left, bottom - h}, max{left + w, bottom};
     const float tx = std::clamp(anchor.x, min.x + radius + half, max.x - radius - half);
     const glm::vec2 tip{std::clamp(anchor.x, min.x + 6 * s, max.x - 6 * s), anchor.y};
-    const float b = 1.6f * s;
+    const float b = 2.6f * s, g = 1.3f * s;
+    const glm::vec4 gold = Rgb(206, 154, 82);
 
-    painter.Shadow(min + glm::vec2(0, 5 * s), max + glm::vec2(0, 5 * s), radius, 12 * s, Rgb(0, 0, 0, .28f * alpha));
+    // Dark ink rim, a gold edge, then the parchment, for both the body and the tail.
+    painter.Shadow(min + glm::vec2(0, 5 * s), max + glm::vec2(0, 5 * s), radius, 12 * s, Rgb(0, 0, 0, .3f * alpha));
     painter.Box(min - b, max + b, radius + b, Fade(Edge, alpha));
-    painter.Triangle({tx - half - b * 1.6f, bottom - 2 * s}, {tx + half + b * 1.6f, bottom - 2 * s}, tip + glm::vec2(0, b * 1.8f), Fade(Edge, alpha), false);
+    painter.Triangle({tx - half - b * 1.6f, bottom - 2 * s}, {tx + half + b * 1.6f, bottom - 2 * s}, tip + glm::vec2(0, b * 1.9f), Fade(Edge, alpha), false);
+    painter.Box(min - g, max + g, radius + g, Fade(gold, alpha));
+    painter.Triangle({tx - half - g * 1.6f, bottom - 2 * s}, {tx + half + g * 1.6f, bottom - 2 * s}, tip + glm::vec2(0, g * 1.9f), Fade(gold, alpha), false);
     painter.Box(min, max, radius, Fade(Parchment, alpha), Fade(ParchmentLow, alpha));
     painter.Triangle({tx - half, bottom - 2 * s}, {tx + half, bottom - 2 * s}, tip, Fade(ParchmentLow, alpha), false);
+    // A faint inked line just inside the edge.
+    painter.Box(min + 4 * s, max - 4 * s, radius - 4 * s, Rgb(150, 104, 56, .28f * alpha));
+    painter.Box(min + 5 * s, max - 5 * s, radius - 5 * s, Fade(glm::mix(Parchment, ParchmentLow, .06f), alpha),
+                Fade(glm::mix(Parchment, ParchmentLow, .94f), alpha));
 
     if (!name.empty()) {
-        const glm::vec2 tagMin{min.x + 10 * s, min.y - tagH * .5f}, tagMax{tagMin.x + tagW, tagMin.y + tagH};
+        const glm::vec2 tagMin{min.x + 14 * s, min.y - tagH * .55f}, tagMax{tagMin.x + tagW, tagMin.y + tagH};
         const glm::vec4 color = TagColor(name);
-        painter.Box(tagMin - b * .8f, tagMax + b * .8f, tagH * .5f + b, Fade(Edge, alpha));
-        painter.Box(tagMin, tagMax, tagH * .5f, Fade(color * glm::vec4(1.12f, 1.12f, 1.12f, 1), alpha), Fade(color, alpha));
-        painter.Text(FontId::BubbleName, {tagMin.x + 8 * s, tagMin.y + (tagH - tagFont.lineHeight) * .5f + .5f * s}, name, Rgb(255, 250, 240, alpha));
+        art::Plate(painter, tagMin, tagMax, s, color * glm::vec4(.82f, .82f, .82f, 1), color * glm::vec4(.55f, .55f, .55f, 1), alpha);
+        art::Wheat(painter, {tagMin.x + 12 * s + wheat * .5f, tagMin.y + tagH * .5f}, wheat, alpha);
+        painter.Text(FontId::BubbleName, {tagMin.x + 17 * s + wheat, tagMin.y + (tagH - tagFont.lineHeight) * .5f + s}, name, Rgb(255, 244, 222, alpha));
     }
     const float textX = min.x + padX, textY = min.y + top;
     if (thinking) {
@@ -412,52 +427,6 @@ void GameHUD::DrawBubble(glm::vec2 anchor, const std::string& name, const std::v
     }
 }
 
-// What villagers say to each other, over their heads (nearby and on screen only), and a thinking
-// bubble over the villager the player is talking to until their reply starts.
-void GameHUD::DrawBubbles(Scene& scene, const glm::mat4& viewProjection) {
-    const glm::vec3 eye = scene.player.GetPosition();
-    const double dialogueNow = ai::Dialogue::Now();
-    auto project = [&](const NPC& npc, glm::vec2& out, float& distance) {
-        const glm::vec3 head = npc.GetPosition() + glm::vec3(0, 2.2f, 0);
-        distance = glm::length(head - eye);
-        if (distance > 22) return false;
-        const glm::vec4 clip = viewProjection * glm::vec4(head, 1);
-        if (clip.w <= .1f) return false; // behind the camera
-        const glm::vec2 ndc{clip.x / clip.w, clip.y / clip.w};
-        if (std::abs(ndc.x) > 1.2f || std::abs(ndc.y) > 1.2f) return false;
-        out = {(ndc.x * .5f + .5f) * painter.Width(), (.5f - ndc.y * .5f) * painter.Height()};
-        return true;
-    };
-    struct Pending { float distance; glm::vec2 anchor; std::string name; const std::vector<std::string>* lines;
-                     size_t reveal; float alpha, rise; bool thinking; };
-    std::vector<Pending> pending;
-    static const std::vector<std::string> none;
-    for (auto it = seenBubbles.begin(); it != seenBubbles.end();)
-        it = scene.dialogue.Bubbles().count(it->first) ? std::next(it) : seenBubbles.erase(it);
-    for (const auto& [id, bubble] : scene.dialogue.Bubbles()) {
-        const NPC* npc = scene.FindNPC(id);
-        if (!npc || npc->IsHidden() || bubble.text.empty()) continue;
-        auto& seen = seenBubbles[id];
-        if (seen.text != bubble.text) seen = {bubble.text, now};
-        glm::vec2 anchor; float distance;
-        if (!project(*npc, anchor, distance)) continue;
-        const float age = float(now - seen.since);
-        const float fadeOut = std::clamp(float(bubble.until - dialogueNow) / .5f, 0.0f, 1.0f);
-        const float alpha = std::clamp(1.3f - distance / 22, .35f, 1.0f) * EaseOut(age / .2f) * fadeOut;
-        pending.push_back({distance, anchor, npc->GetTraits().name, &Wrapped(FontId::BubbleText, bubble.text, 250 * s),
-                           size_t(age * 55), alpha, (1 - EaseOut(age / .25f)) * 10 * s, false});
-    }
-    const auto& dialogue = scene.dialogue;
-    if (dialogue.IsOpen() && dialogue.Replying() && (dialogue.Lines().empty() || dialogue.Lines().back().fromPlayer ||
-                                                     dialogue.Lines().back().text.empty())) {
-        if (const NPC* npc = scene.FindNPC(dialogue.TalkingTo()); npc && !npc->IsHidden()) {
-            glm::vec2 anchor; float distance;
-            if (project(*npc, anchor, distance)) pending.push_back({distance, anchor, "", &none, 0, 1, 0, true});
-        }
-    }
-    std::sort(pending.begin(), pending.end(), [](const Pending& a, const Pending& b) { return a.distance > b.distance; });
-    for (const auto& p : pending) DrawBubble(p.anchor, p.name, *p.lines, p.reveal, p.alpha, p.rise, p.thinking);
-}
 
 void GameHUD::SpeechBubble(glm::vec2 anchor, const std::string& name, const std::string& text, float age, float fade) {
     DrawBubble(anchor, name, Wrapped(FontId::BubbleText, text, 250 * s), size_t(age * 55), EaseOut(age / .2f) * fade,
