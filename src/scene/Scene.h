@@ -51,7 +51,7 @@ public:
     bool RemoveLabel(const std::string& id);
     const world::MapLabel* FindLabel(const std::string& id) const;
     // Props: static models (houses, fences...). y is snapped to the ground.
-    std::string AddProp(const std::string& model, glm::vec3 position, float yaw, float scale);
+    std::string AddProp(const std::string& model, glm::vec3 position, float yaw, float scale, float lift = 0); // lift: above the ground
     bool UpdateProp(const std::string& id, glm::vec3 position, float yaw, float scale);
     bool RemoveProp(const std::string& id);
     const world::Prop* FindProp(const std::string& id) const;

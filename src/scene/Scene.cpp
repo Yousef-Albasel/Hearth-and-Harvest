@@ -53,10 +53,10 @@ const world::Prop* Scene::FindProp(const std::string& id) const {
     for(const auto& prop:props) if(prop.id==id) return &prop;
     return nullptr;
 }
-std::string Scene::AddProp(const std::string& model, glm::vec3 position, float yaw, float scale) {
+std::string Scene::AddProp(const std::string& model, glm::vec3 position, float yaw, float scale, float lift) {
     if(props.size()>=8192 || !world::ValidPropModel(model) || !farm.IsInBounds(position.x,position.z) ||
         !(scale>0) || !propModels.Get(model)) return {};
-    position.y=farm.GetHeightAt(position.x,position.z);
+    position.y=farm.GetHeightAt(position.x,position.z)+std::clamp(lift,0.0f,20.0f);
     const auto id=NewId(*this,"prop_");
     props.push_back({id,model,position,yaw,scale,PropFootprint(model,scale)});
     farm.SetOccupancy(props); collidersDirty=true; ++propsRevision;
@@ -65,7 +65,8 @@ std::string Scene::AddProp(const std::string& model, glm::vec3 position, float y
 bool Scene::UpdateProp(const std::string& id, glm::vec3 position, float yaw, float scale) {
     if(!farm.IsInBounds(position.x,position.z) || !(scale>0) || !std::isfinite(yaw)) return false;
     for(auto& prop:props) if(prop.id==id) {
-        prop.position={position.x,farm.GetHeightAt(position.x,position.z),position.z};
+        const float lift=std::max(0.0f,prop.position.y-farm.GetHeightAt(prop.position.x,prop.position.z)); // on a counter stays on it
+        prop.position={position.x,farm.GetHeightAt(position.x,position.z)+lift,position.z};
         if(prop.scale>0) prop.footprint*=scale/prop.scale;
         prop.yaw=yaw; prop.scale=scale;
         farm.SetOccupancy(props); collidersDirty=true; ++propsRevision;
@@ -159,6 +160,7 @@ static void PlaceVillagers(Scene& scene, const VillageLayout& village) {
     const auto& farmsteads=village.farmsteads;
     auto& terrain=scene.farm.GetTerrain();
     size_t farmer=0;
+    scene.farm.cropAreas.clear();
     for(size_t n=0; n<scene.npcs.size(); ++n) {
         auto& npc=scene.npcs[n];
         ModelType type=ModelType::Peasant1;
@@ -176,6 +178,8 @@ static void PlaceVillagers(Scene& scene, const VillageLayout& village) {
             auto traits=npc->GetTraits();
             traits.farm=farmsteads[i].plot; // the layout owns plots; personas don't carry one
             npc->SetTraits(traits);
+            const auto& plot=farmsteads[i].plot;
+            scene.farm.cropAreas.push_back({plot.x,plot.z,plot.width,plot.height,farmsteads[i].crop});
         }
         const auto& plot=npc->GetTraits().farm;
         for(int z=plot.z; z<plot.z+plot.height; ++z) for(int x=plot.x; x<plot.x+plot.width; ++x) {
@@ -239,7 +243,7 @@ void Scene::Init() {
     economy=LoadEconomy("../assets/world/market.json", economyError);
     if(!economyError.empty()) Log("Market prices unavailable, using defaults: " + economyError);
     for(const auto& prop:village.props) {
-        if(AddProp(prop.model,prop.position,prop.yaw,prop.scale).empty()) Log("Skipped prop: " + prop.model);
+        if(AddProp(prop.model,prop.position,prop.yaw,prop.scale,prop.position.y).empty()) Log("Skipped prop: " + prop.model);
     }
     for(const auto& label:village.labels) AddLabel(label.name,label.center);
     // Navigation check: every villager should reach every tile of its own plot.

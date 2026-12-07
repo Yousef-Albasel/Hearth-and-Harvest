@@ -45,6 +45,11 @@ struct Context {
         return {(tile.x - grid * .5f) * tileSize, 0, (tile.y - grid * .5f) * tileSize};
     }
     // fitWidth > 0 overrides the catalog size (fence segments stretch to fit their edge).
+    // A placed model raised "lift" world units above the ground (food on a counter, a mug on a table).
+    world::Prop Lifted(world::Prop prop, const Json& entry) const {
+        prop.position.y = std::clamp(entry.value("lift", 0.0f), 0.0f, 20.0f);
+        return prop;
+    }
     world::Prop Make(const std::string& name, glm::vec2 tile, float yaw, float fitWidth = 0) const {
         const auto it = catalog.find(name);
         if (it == catalog.end()) throw std::runtime_error("Village uses unknown model: " + name);
@@ -250,6 +255,9 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
     std::vector<std::string> directions = paths.at("directions").get<std::vector<std::string>>();
     if (directions.empty()) throw std::runtime_error("The village needs at least one path");
     const float plazaHalf = j.at("plaza").value("halfSize", 4.0f);
+    const bool hasPlazaColor = j.at("plaza").contains("color");
+    glm::vec3 plazaColor = pathColor;
+    if (hasPlazaColor) { const auto& pc = j.at("plaza").at("color"); plazaColor = {pc.at(0).get<float>(), pc.at(1).get<float>(), pc.at(2).get<float>()}; }
     std::vector<char> isPath(size_t(c.grid) * c.grid, 0), isWater(size_t(c.grid) * c.grid, 0);
     for (int z = 0; z < c.grid; ++z) for (int x = 0; x < c.grid; ++x) {
         const glm::vec2 d = glm::vec2(x + .5f, z + .5f) - c.center;
@@ -259,10 +267,13 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
             const float along = glm::dot(d, f), lateral = glm::dot(d, RightOf(f));
             if (along > 0 && std::abs(lateral) < halfWidth) path = true;
         }
+        const bool plaza = std::abs(d.x) < plazaHalf && std::abs(d.y) < plazaHalf;
         if (path) {
             isPath[size_t(z) * c.grid + x] = 1;
             auto& tile = v.farm.tiles[size_t(z) * c.grid + x];
             tile.color = pathColor; tile.grassDensity = 0; // packed earth: no grass
+            // The square is paved: cobbles, each tile a slightly different stone.
+            if (plaza && hasPlazaColor) tile.color = plazaColor * (.9f + .18f * Hash01(uint32_t(x), uint32_t(z), 17u));
             tile.traversalCost = paths.value("traversalCost", 0.5f); // walkers prefer paths
         }
     }
@@ -308,7 +319,7 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
     // 2. Plaza props and labels, placed at tile offsets from the center.
     for (const auto& p : j.at("plaza").value("props", Json::array())) {
         const glm::vec2 at{p.at("at").at(0).get<float>(), p.at("at").at(1).get<float>()};
-        v.props.push_back(c.Make(p.at("model").get<std::string>(), c.center + at, p.value("yawDeg", 0.0f) * Pi / 180));
+        v.props.push_back(c.Lifted(c.Make(p.at("model").get<std::string>(), c.center + at, p.value("yawDeg", 0.0f) * Pi / 180), p));
     }
     for (const auto& l : j.at("plaza").value("labels", Json::array())) {
         const glm::vec2 at{l.at("at").at(0).get<float>(), l.at("at").at(1).get<float>()};
@@ -325,7 +336,7 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
                 const glm::vec2 face = c.center + glm::vec2(m.at("face").at(0).get<float>(), m.at("face").at(1).get<float>());
                 if (glm::length(face - at) > .01f) yaw = YawFacing(face - at);
             }
-            v.props.push_back(c.Make(m.at("model").get<std::string>(), at, yaw));
+            v.props.push_back(c.Lifted(c.Make(m.at("model").get<std::string>(), at, yaw), m));
             if (m.contains("label")) v.labels.push_back({{}, m.at("label").get<std::string>(), c.World(at)});
             continue;
         }
@@ -384,7 +395,7 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
             }
         }
         for (const auto& d : t.value("decor", Json::array()))
-            v.props.push_back(c.Make(d.at("model").get<std::string>(), frame(d.at("at")), d.value("yawDeg", 0.0f) * Pi / 180));
+            v.props.push_back(c.Lifted(c.Make(d.at("model").get<std::string>(), frame(d.at("at")), d.value("yawDeg", 0.0f) * Pi / 180), d));
     }
 
     // Routine places: offsets in tiles from the center.
@@ -423,6 +434,7 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
     const auto houses = fs.at("houses").get<std::vector<std::string>>();
     const auto fence = fs.at("fence").get<std::string>();
     if (houses.empty()) throw std::runtime_error("Farmsteads need at least one house model");
+    const auto crops = fs.value("crops", std::vector<std::string>{}); // what each farm grows, in order
     for (size_t i = 0; i < names.size(); ++i) {
         const auto f = Direction(directions[i % directions.size()]), r = RightOf(f);
         const float a = std::round(start + spacing * float(i / directions.size()));
@@ -444,6 +456,7 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
         stead.house = c.World(frame(a, houseLateral));
         stead.door = c.World(frame(a, halfWidth + margin * .5f));
         stead.labelName = names[i] + "'s farm";
+        if (!crops.empty()) stead.crop = crops[i % crops.size()];
         v.labels.push_back({{}, stead.labelName, c.World(frame(a, (plotNear + plotFar) * .5f))});
 
         v.props.push_back(c.Make(houses[i % houses.size()], frame(a, houseLateral), YawFacing(-r)));
@@ -468,8 +481,8 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
         edge({hi, near}, {hi, far});
         // Decor: (along offset from the farmstead center, lateral tiles from the path center).
         for (const auto& d : fs.value("decor", Json::array()))
-            v.props.push_back(c.Make(d.at("model").get<std::string>(),
-                frame(a + d.at("along").get<float>(), d.at("lateral").get<float>()), YawFacing(-r)));
+            v.props.push_back(c.Lifted(c.Make(d.at("model").get<std::string>(),
+                frame(a + d.at("along").get<float>(), d.at("lateral").get<float>()), YawFacing(-r) + d.value("yawDeg", 0.0f) * Pi / 180), d));
         v.farmsteads.push_back(stead);
     }
 

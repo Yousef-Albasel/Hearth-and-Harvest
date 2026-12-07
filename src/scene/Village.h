@@ -38,6 +38,7 @@ struct Farmstead {
     glm::vec3 door{0};       // in front of the house, where the NPC rests and goes in to sleep
     glm::vec3 house{0};      // house center
     std::string labelName;
+    std::string crop;        // what grows on the plot ("wheat", "pumpkin"...; "" = corn)
 };
 
 // The starter village, laid out by rule from assets/world/village.json (see docs/village-layout.md).

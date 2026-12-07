@@ -19,15 +19,32 @@ struct CropLook {
     float sway;  // wind bend (same scale as trees in village.json)
 };
 
-bool LookFor(const Tile& tile, CropLook& look) {
+// Ripe look of each crop besides corn: model and height (Kenney Nature Kit, CC0).
+struct CropKind { const char* name; const char* young; const char* ripe; float height; };
+const CropKind Kinds[] = {
+    {"wheat", "nature/kenney/crops_wheatStageA.glb", "nature/kenney/crops_wheatStageB.glb", 1.0f},
+    {"pumpkin", "nature/kenney/crop_pumpkin.glb", "nature/kenney/crop_pumpkin.glb", .55f},
+    {"carrot", "nature/kenney/crop_carrot.glb", "nature/kenney/crop_carrot.glb", .45f},
+    {"turnip", "nature/kenney/crop_turnip.glb", "nature/kenney/crop_turnip.glb", .45f},
+    {"melon", "nature/kenney/crop_melon.glb", "nature/kenney/crop_melon.glb", .5f},
+};
+
+bool LookFor(const Tile& tile, const std::string& crop, CropLook& look) {
+    const CropKind* kind = nullptr;
+    for (const auto& k : Kinds) if (crop == k.name) kind = &k;
     switch (tile.type) {
     case TileType::Seeded:
     case TileType::Watered: look = {SproutModel, .28f, {1, 1, 1}, .10f, .2f}; return true;
     case TileType::Growing:
         if (tile.crop.growthStage <= 1) { look = {SproutModel, .6f, {1, 1, 1}, .12f, .3f}; return true; }
+        if (kind) { look = {kind->young, kind->height * .65f, {.8f, 1.0f, .7f}, .06f, .3f}; return true; }
         look = {CornModel, 1.1f, {.75f, 1.0f, .65f}, .08f, .45f}; return true;
-    case TileType::Grown: look = {CornModel, 1.7f, {1, 1, 1}, .06f, .45f}; return true;
-    case TileType::Withered: look = {CornModel, 1.2f, {.62f, .47f, .28f}, .55f, .15f}; return true;
+    case TileType::Grown:
+        if (kind) { look = {kind->ripe, kind->height, {1, 1, 1}, .04f, .3f}; return true; }
+        look = {CornModel, 1.7f, {1, 1, 1}, .06f, .45f}; return true;
+    case TileType::Withered:
+        if (kind) { look = {kind->ripe, kind->height * .8f, {.62f, .47f, .28f}, .5f, .1f}; return true; }
+        look = {CornModel, 1.2f, {.62f, .47f, .28f}, .55f, .15f}; return true;
     default: return false;
     }
 }
@@ -50,7 +67,7 @@ std::vector<PropModels::Batch> BuildCropBatches(const Farm& farm, PropModels& mo
     for (int z = 0; z < n; ++z) for (int x = 0; x < n; ++x) {
         const Tile* tile = terrain.GetTile(x, z);
         CropLook look;
-        if (!tile || !LookFor(*tile, look)) continue;
+        if (!tile || !LookFor(*tile, farm.CropAt(x, z), look)) continue;
         const auto* model = models.Get(look.model);
         if (!model) continue;
         const float baseScale = models.ScaleToFit(look.model, 0, look.height);

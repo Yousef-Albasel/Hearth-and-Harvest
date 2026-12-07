@@ -16,6 +16,14 @@ class Farm
 {
 public:
     Farm() = default;
+    // Which crop grows where (tile rectangle x, z, width, height -> "wheat", "pumpkin"...); corn elsewhere.
+    struct CropArea { int x = 0, z = 0, width = 0, height = 0; std::string crop; };
+    std::vector<CropArea> cropAreas;
+    const std::string& CropAt(int x, int z) const {
+        static const std::string none;
+        for (const auto& a : cropAreas) if (x >= a.x && z >= a.z && x < a.x + a.width && z < a.z + a.height) return a.crop;
+        return none;
+    }
     ~Farm();
     Farm(const Farm&) = delete;
     Farm& operator=(const Farm&) = delete;
