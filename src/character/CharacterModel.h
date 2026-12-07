@@ -23,6 +23,8 @@ public:
     // (lower the body by this to keep the feet on the ground) and the pelvis height above the feet.
     struct SeatFit { float feetRise = 0, hipAboveFeet = 0; };
     SeatFit GetSeatFit() const;
+    // A bone's transform in model space in the pose drawn last (false before the first draw).
+    bool LastBoneTransform(const std::string& bone, glm::mat4& out) const;
     // sit: 0 standing .. 1 seated; bends hips and knees over the animated pose.
     void Render(Shader& shader, const glm::mat4& transform, const Skeleton& skeleton,
         const vendor::AnimationPlayback& playback, float sit = 0) const;

@@ -74,6 +74,14 @@ std::map<std::string, PropCatalogEntry> ReadCatalog(const Json& j) {
             entry.light.offset = vec("offset", entry.light.offset);
             entry.light.glow = std::clamp(l.value("glow", 1.0f), 0.0f, 5.0f);
         }
+        for (const auto& r : m.value("spots", Json::array())) {
+            PropCatalogEntry::SpotRule rule;
+            rule.kind = r.at("kind").get<std::string>();
+            rule.at = {r.at("at").at(0).get<float>(), r.at("at").at(1).get<float>()};
+            rule.faceModel = !r.contains("yawDeg");
+            rule.yawDeg = r.value("yawDeg", 0.0f);
+            entry.spots.push_back(rule);
+        }
         catalog[name] = entry;
     }
     return catalog;
@@ -309,6 +317,18 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
 
     // 3. Landmarks: a model at (along, lateral) tiles in a path's frame; lateral > 0 is the right side.
     for (const auto& m : j.value("landmarks", Json::array())) {
+        // Free placement: "at" (tiles from the center) facing "face" (a point, tiles from the center).
+        if (m.contains("at")) {
+            const glm::vec2 at = c.center + glm::vec2(m.at("at").at(0).get<float>(), m.at("at").at(1).get<float>());
+            float yaw = glm::radians(m.value("yawDeg", 0.0f));
+            if (m.contains("face")) {
+                const glm::vec2 face = c.center + glm::vec2(m.at("face").at(0).get<float>(), m.at("face").at(1).get<float>());
+                if (glm::length(face - at) > .01f) yaw = YawFacing(face - at);
+            }
+            v.props.push_back(c.Make(m.at("model").get<std::string>(), at, yaw));
+            if (m.contains("label")) v.labels.push_back({{}, m.at("label").get<std::string>(), c.World(at)});
+            continue;
+        }
         const auto f = Direction(m.at("path").get<std::string>()), r = RightOf(f);
         const float lateral = m.at("lateral").get<float>();
         const auto at = c.center + f * m.at("along").get<float>() + r * lateral;

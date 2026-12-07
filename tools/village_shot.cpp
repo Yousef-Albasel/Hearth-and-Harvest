@@ -1,0 +1,128 @@
+// Runs the real village in a hidden window for a while and saves pictures, so villager life
+// (activities, props in hand, crows, the thief) can be checked without playing.
+// Run from build:  bin\Debug\village-shot.exe <script>
+// The script is one command per line:
+//   hour 9.5                 set the clock
+//   speed 2                  real minutes per game day while simulating (default: 2)
+//   run 30                   simulate 30 real seconds (at 20 fps) and print what every villager does
+//   crows [npc_id] / fox / thief    send trouble now
+//   like npc_id 0.6          set a villager's liking for the player
+//   player x z               move the player (world units)
+//   shot out.png x y z  lx ly lz    picture from (x, y, z) looking at (lx, ly, lz)
+#include "Vendor/Window.h"
+#include "Vendor/Camera.h"
+#include "Renderer.h"
+#include "scene/Scene.h"
+#include <cstdio>
+#include <crtdbg.h>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <exception>
+
+namespace {
+unsigned Crc(const unsigned char* data, size_t n, unsigned crc = 0xFFFFFFFFu) {
+    for (size_t i = 0; i < n; ++i) { crc ^= data[i]; for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1))); }
+    return crc;
+}
+void Be32(std::vector<unsigned char>& out, unsigned v) { for (int i = 3; i >= 0; --i) out.push_back((v >> (i * 8)) & 0xFF); }
+void Chunk(std::vector<unsigned char>& out, const char* type, const std::vector<unsigned char>& data) {
+    Be32(out, unsigned(data.size()));
+    std::vector<unsigned char> body(type, type + 4);
+    body.insert(body.end(), data.begin(), data.end());
+    out.insert(out.end(), body.begin(), body.end());
+    Be32(out, Crc(body.data(), body.size()) ^ 0xFFFFFFFFu);
+}
+void SavePng(const std::string& path, int w, int h, const std::vector<unsigned char>& rgba) {
+    std::vector<unsigned char> raw;
+    for (int y = h - 1; y >= 0; --y) { raw.push_back(0); raw.insert(raw.end(), rgba.begin() + size_t(y) * w * 4, rgba.begin() + size_t(y + 1) * w * 4); }
+    std::vector<unsigned char> z{0x78, 0x01};
+    for (size_t i = 0; i < raw.size(); i += 65535) {
+        const size_t n = std::min<size_t>(65535, raw.size() - i);
+        z.push_back(i + n == raw.size() ? 1 : 0);
+        z.push_back(n & 0xFF); z.push_back(n >> 8); z.push_back(~n & 0xFF); z.push_back((~n >> 8) & 0xFF);
+        z.insert(z.end(), raw.begin() + i, raw.begin() + i + n);
+    }
+    unsigned a = 1, b = 0;
+    for (unsigned char c : raw) { a = (a + c) % 65521; b = (b + a) % 65521; }
+    Be32(z, (b << 16) | a);
+    std::vector<unsigned char> png{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}, ihdr;
+    Be32(ihdr, w); Be32(ihdr, h); ihdr.insert(ihdr.end(), {8, 6, 0, 0, 0});
+    Chunk(png, "IHDR", ihdr); Chunk(png, "IDAT", z); Chunk(png, "IEND", {});
+    if (FILE* f = std::fopen(path.c_str(), "wb")) { std::fwrite(png.data(), 1, png.size(), f); std::fclose(f); std::printf("wrote %s\n", path.c_str()); }
+}
+void Report(Scene& scene) {
+    std::printf("-- %s  %s\n", scene.clock.Label().c_str(), scene.events.status.c_str());
+    for (size_t i = 0; i < scene.npcs.size(); ++i) {
+        const auto& n = *scene.npcs[i];
+        const auto& v = n.GetNeeds().value;
+        std::printf("%-10s %-38s hunger %.2f energy %.2f social %.2f fun %.2f  coins %3d  like %+.2f  [%s]\n",
+            n.GetTraits().name.c_str(), n.CurrentJobText().c_str(), v[0], v[1], v[2], v[3], n.GetTraits().money,
+            scene.dialogue.Relationship(n.GetId()), n.GetPlanNote().c_str());
+    }
+}
+}
+
+int main(int argc, char** argv) {
+    // Debug assertions print to stderr instead of opening a dialog nobody sees.
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE); _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE); _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG);
+    std::set_terminate([] { try { throw; } catch (const std::exception& e) { std::fprintf(stderr, "uncaught: %s\n", e.what()); } catch (...) {} std::abort(); });
+    if (argc < 2) { std::printf("usage: village-shot <script>\n"); return 2; }
+    std::ifstream script(argv[1]);
+    if (!script) { std::printf("cannot open %s\n", argv[1]); return 2; }
+    Window window(1280, 720, "village-shot", false);
+    if (!window.GetWindow()) return 1;
+    {
+        Scene scene; scene.Init();
+        Renderer renderer; renderer.Init();
+        scene.clock.minutesPerDay = 2;
+        std::string line;
+        while (std::getline(script, line)) {
+            std::istringstream in(line);
+            std::string cmd; in >> cmd;
+            if (cmd.empty() || cmd[0] == '#') continue;
+            if (cmd == "hour") { float h; in >> h; scene.clock.SetHourOfDay(h); for (auto& n : scene.npcs) n->ClearJobs(); }
+            else if (cmd == "speed") in >> scene.clock.minutesPerDay;
+            else if (cmd == "run") {
+                float seconds; in >> seconds;
+                const int frames = int(seconds * 20);
+                for (int f = 0; f < frames; ++f) {
+                    scene.Update(.05f, false);
+                    if (f % 40 == 0) { renderer.Viewport().Resize(64, 64); Camera c({0, 5, 0}, {0, 0, -1}, {0, 1, 0}); renderer.Render(scene, c, 64, 64, true); }
+                }
+                Report(scene);
+            }
+            else if (cmd == "crows") { std::string id; in >> id; scene.events.SendCrows(scene, id); }
+            else if (cmd == "fox") scene.events.SendCrows(scene, "", true);
+            else if (cmd == "thief") scene.events.SendThief(scene);
+            else if (cmd == "like") { std::string id; float r; in >> id >> r; scene.dialogue.AdjustRelationship(id, r - scene.dialogue.Relationship(id)); }
+            else if (cmd == "player") { float x, z; in >> x >> z; scene.player.SetPosition({x, scene.farm.GetHeightAt(x, z), z}); }
+            else if (cmd == "shot") {
+                std::string out; glm::vec3 eye, at; in >> out >> eye.x >> eye.y >> eye.z >> at.x >> at.y >> at.z;
+                const int w = 1280, h = 720;
+                Camera camera(eye, {0, 0, -1}, {0, 1, 0});
+                camera.LookAt(at);
+                renderer.Viewport().Resize(w, h);
+                renderer.Render(scene, camera, w, h, true);
+                renderer.Viewport().Bind();
+                std::vector<unsigned char> pixels(size_t(w) * h * 4);
+                glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255;
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                SavePng(out, w, h, pixels);
+            } else if (cmd == "spots") {
+                for (const auto& s : scene.spots) std::printf("spot %-10s (%.1f, %.1f) %s\n", s.kind.c_str(), s.position.x, s.position.z, s.owner.c_str());
+            } else std::printf("unknown command: %s\n", cmd.c_str());
+            std::fflush(stdout);
+        }
+        scene.dialogue.Shutdown();
+    }
+    glfwTerminate();
+    return 0;
+}

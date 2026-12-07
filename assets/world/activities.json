@@ -1,0 +1,56 @@
+{
+  "comment": "What villagers do at activity spots. Clips are animation file names in assets/fbx/people_unity/animations; the first one the model has wins, so missing clips fall back down the list. fills: how much each need (0..1) rises when done. See docs/living-villagers.md.",
+  "kinds": {
+    "bench":      { "label": "Rest on a bench", "clips": ["Sitting Idle"], "seated": true, "hours": 0.8,
+                    "fills": { "energy": 0.25, "fun": 0.12 }, "open": [7, 21] },
+    "fountain":   { "label": "Watch the fountain", "clips": ["Idle2", "Idle"], "hours": 0.4,
+                    "fills": { "fun": 0.2, "energy": 0.1 }, "open": [8, 20] },
+    "chop":       { "label": "Chop firewood", "clips": ["Chopping", "Digging", "Plant"], "hours": 0.6,
+                    "fills": { "energy": -0.08 }, "chore": "firewood", "every": 30, "prop": "axe", "open": [7, 18] },
+    "draw_water": { "label": "Draw water at the well", "clips": ["DrawWater", "Pick Fruit", "Plant"], "hours": 0.3,
+                    "chore": "water", "every": 14, "prop": "bucket", "open": [6, 19] },
+    "feed":       { "label": "Feed the animals", "clips": ["Feeding", "Pick Fruit", "Plant"], "hours": 0.5,
+                    "fills": { "fun": 0.05 }, "chore": "animals", "every": 12, "prop": "basket", "open": [6, 18] },
+    "fish":       { "label": "Fish at the pond", "clips": ["Fishing Idle", "Fishing"], "hours": 1.5,
+                    "fills": { "fun": 0.35, "hunger": 0.1 }, "prop": "rod", "open": [6, 20] },
+    "lean":       { "label": "Watch the village", "clips": ["Idle2", "Idle"], "hours": 0.5,
+                    "fills": { "fun": 0.08, "energy": 0.08 }, "open": [6, 21] }
+  },
+  "jobs": {
+    "Water":       ["Watering", "Plant"],
+    "Harvest":     ["Pick Fruit", "Gardening", "Plant"],
+    "Plant":       ["Gardening", "Plant"],
+    "Clear":       ["Gardening", "Pick Fruit", "Plant"],
+    "Till":        ["Digging", "Plant"],
+    "Store":       ["Pick Fruit", "Plant"],
+    "FetchCrops":  ["Pick Fruit", "Plant"],
+    "SellCrops":   ["Talking", "Talking1", "Talking2"],
+    "BuySeeds":    ["Talking1", "Talking", "Talking2"],
+    "VisitTavern": ["Drinking", "Sitting Idle"],
+    "Eat":         ["Eating", "Sitting Idle"],
+    "Chat":        ["Talking", "Talking1", "Talking2"],
+    "Serve":       ["Talking2", "Talking", "Talking1"],
+    "Rest":        ["Idle2", "Idle"],
+    "Chase":       ["Waving", "Idle"],
+    "talk":        ["Talking", "Talking1", "Talking2"],
+    "argue":       ["Arguing", "Talking2", "Talking"],
+    "wave":        ["Waving"],
+    "sit_down":    ["Stand To Sit"],
+    "stand_up":    ["Sit To Stand"],
+    "walk_carry":  ["carrying and walking", "Carrying"],
+    "walk_tired":  ["WalkingTired"],
+    "run":         ["Unarmed Run Forward", "Running"]
+  },
+  "jobProps": {
+    "Water": "bucket", "Till": "hoe", "Clear": "hoe", "Harvest": "crops", "Store": "crops", "FetchCrops": "crops"
+  },
+  "props": {
+    "hoe":    { "model": "props/kenney_survival/tool-hoe.glb", "length": 1.3, "offset": [0, 0.05, 0], "rotation": [0, 0, 90] },
+    "axe":    { "model": "props/kenney_survival/tool-axe.glb", "length": 0.9, "offset": [0, 0.05, 0], "rotation": [0, 0, 90] },
+    "bucket": { "model": "props/kenney_survival/bucket.glb", "length": 0.45, "offset": [0, -0.25, 0], "rotation": [0, 0, 0] },
+    "basket": { "model": "props/kenney_food/bag.glb", "length": 0.45, "offset": [0, -0.15, 0], "rotation": [0, 0, 0] },
+    "rod":    { "model": "props/made/fishing_rod.glb", "length": 2.4, "offset": [0, 0.05, 0], "rotation": [0, 0, 90] },
+    "mug":    { "model": "props/kenney_food/mug.glb", "length": 0.18, "offset": [0, 0.04, 0.04], "rotation": [0, 0, 0] },
+    "crops":  { "model": "props/kenney_food/corn.glb", "length": 0.4, "offset": [0, 0, 0.1], "rotation": [0, 0, 90] }
+  }
+}

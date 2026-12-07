@@ -4,6 +4,11 @@
 #include "environment/CropVisuals.h"
 #include <algorithm>
 #include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+
+// Yaw that turns each raider model to face +z (its walking direction).
+static constexpr float kCrowYaw = 0, kFoxYaw = 0;
+static void DrawVillageExtras(Scene& scene, Shader& shader, const glm::mat4& view, const glm::mat4& projection);
 
 void Renderer::Init() {
     modelShader = std::make_unique<Shader>("../src/res/shaders/model.shader");
@@ -83,7 +88,38 @@ void Renderer::RenderShadows(Scene& scene, Camera& camera, glm::vec3 sun) {
     scene.propModels.Render(*depthShader, propBatches, focus, radius * 1.45f + 8.0f, false);
     scene.propModels.Render(*depthShader, cropBatches, focus, radius * 1.45f + 8.0f, false);
     for (auto& npc : scene.npcs) npc->Render(*depthShader, identity, lighting.lightSpace);
+    DrawVillageExtras(scene, *depthShader, identity, lighting.lightSpace);
     shadowMap.EndDepthPass();
+}
+
+// Things the village life adds on top of the villagers: the thief, crows and foxes, and what
+// villagers hold in their hands. Same shader as the villagers (view/projection already set).
+static void DrawVillageExtras(Scene& scene, Shader& shader, const glm::mat4& view, const glm::mat4& projection) {
+    if (scene.events.thief) scene.events.thief->Render(shader, view, projection);
+    shader.Bind();
+    shader.SetUniform1i("useBones", 0);
+    for (const auto& r : scene.events.raiders) {
+        const bool crow = r.kind == "crow";
+        const std::string model = crow ? "animals/misc/crow.glb" : "animals/misc/fox.glb";
+        const vendor::Model* mesh = scene.propModels.Get(model);
+        if (!mesh) continue;
+        const glm::vec3 size = mesh->GetModelMax() - mesh->GetModelMin();
+        const float longest = std::max({size.x, size.y, size.z, 1e-4f});
+        glm::vec3 at = r.position;
+        if (r.landed && !r.fleeing) at.y += std::abs(std::sin(scene.time * (crow ? 9.0f : 4.0f) + r.tileX)) * (crow ? .12f : .03f);
+        glm::mat4 m = glm::translate(glm::mat4(1), at);
+        m = glm::rotate(m, r.yaw + (crow ? kCrowYaw : kFoxYaw), glm::vec3(0, 1, 0));
+        m = glm::scale(m, glm::vec3((crow ? .7f : 1.3f) / longest));
+        m = glm::translate(m, glm::vec3(-(mesh->GetModelMin().x + mesh->GetModelMax().x) * .5f, -mesh->GetModelMin().y,
+                                        -(mesh->GetModelMin().z + mesh->GetModelMax().z) * .5f));
+        mesh->Render(shader, m);
+    }
+    for (const auto& npc : scene.npcs) {
+        std::string model;
+        glm::mat4 m;
+        if (scene.HandPropTransform(*npc, model, m))
+            if (const vendor::Model* mesh = scene.propModels.Get(model)) mesh->Render(shader, m);
+    }
 }
 void Renderer::Render(Scene& scene, Camera& camera, int w, int h, bool toViewport) {
     // Frame lighting shared by every lit shader.
@@ -137,6 +173,7 @@ void Renderer::Render(Scene& scene, Camera& camera, int w, int h, bool toViewpor
     scene.propModels.Render(*modelShader, propBatches); // leaves sway at 0 and tint at 1 for the villagers
     scene.propModels.Render(*modelShader, cropBatches);
     for (auto& npc : scene.npcs) npc->Render(*modelShader, view, projection);
+    DrawVillageExtras(scene, *modelShader, view, projection);
     // Water last: it blends over the pond floor and anything standing in the shallows.
     water.Render(*waterShader, view, projection, scene.farm.GetTerrain().GetRelief().ponds, scene.skyColors, scene.time);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

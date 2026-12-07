@@ -124,7 +124,11 @@ std::string WorldSerializer::Encode(const WorldSnapshot& s) {
     Json props=Json::array();
     for(const auto& prop:s.props) props.push_back({{"id",prop.id},{"model",prop.model},{"position",Vec(prop.position)},
         {"yaw",prop.yaw},{"scale",prop.scale},{"footprint",Json::array({prop.footprint.x,prop.footprint.y})}});
+    Json spots=Json::array();
+    for(const auto& spot:s.spots) if(!spot.fromProp)
+        spots.push_back({{"id",spot.id},{"kind",spot.kind},{"position",Vec(spot.position)},{"yaw",spot.yaw}});
     Json j={{"format","hearth-world"},{"version",s.version},{"id",s.id},{"labels",std::move(labels)},{"props",std::move(props)},
+        {"spots",std::move(spots)},
         {"farm",{{"gridSize",f.gridSize},{"tileSize",f.tileSize},
             {"foliage",{{"generatorVersion",v.generatorVersion},{"grassSeed",v.grassSeed},{"flowerSeed",v.flowerSeed},
                 {"grassDensity",v.grassDensity},{"flowerPatchArea",v.flowerPatchArea},{"maxFlowerPatches",v.maxFlowerPatches}}},
@@ -200,6 +204,18 @@ ReadResult WorldSerializer::Decode(std::string_view text) {
             for(const auto& p:props) s.props.push_back({p.at("id").get<std::string>(),p.at("model").get<std::string>(),
                 Vec(p.at("position")),p.value("yaw",0.0f),p.value("scale",1.0f),
                 p.contains("footprint") ? glm::vec2(p.at("footprint").at(0).get<float>(),p.at("footprint").at(1).get<float>()) : glm::vec2(0)});
+        }
+        if(j.contains("spots")) { // saves from before activity spots have none
+            const auto& spots=j.at("spots");
+            if(!spots.is_array() || spots.size()>4096) throw std::runtime_error("Invalid activity spots array");
+            for(const auto& p:spots) {
+                ActivitySpot spot;
+                spot.id=p.at("id").get<std::string>(); spot.kind=p.at("kind").get<std::string>();
+                spot.position=Vec(p.at("position")); spot.yaw=p.value("yaw",0.0f);
+                if(spot.id.empty() || spot.id.size()>64 || spot.kind.empty() || spot.kind.size()>64 || !std::isfinite(spot.yaw))
+                    throw std::runtime_error("Invalid activity spot");
+                s.spots.push_back(std::move(spot));
+            }
         }
         // Older saves hold a single "npc" object; newer ones an "npcs" array.
         const auto readNPC=[&](const Json& n) {

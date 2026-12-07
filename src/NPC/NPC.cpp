@@ -79,8 +79,16 @@ void NPC::Update(float dt) {
     animationTime += dt;
     AdvancePreview(dt);
     sm.Update(dt);
-    // Sit down on arrival at a tavern seat, stand up when the visit ends.
-    const bool seated = (activityHours > 0 && activity.type == JobType::VisitTavern);
+    actionTime += dt;
+    if (emoteTimer > 0) emoteTimer = std::max(0.0f, emoteTimer - dt);
+    // A one-shot intro (sitting down) hands over to its loop clip.
+    if (!queuedClip.empty() && characterModel && actionTime >= characterModel->GetAnimationDuration(actionClip)) {
+        PlayAction(queuedClip, true);
+        queuedClip.clear();
+    }
+    // Sit down on arrival at a seat, stand up when the visit ends. With a real seated clip the
+    // procedural seat pose stays off (the clip lowers the hips itself).
+    const bool seated = activityHours > 0 && (activity.type == JobType::VisitTavern || activity.seated) && !clipSeated;
     sitAmount = std::clamp(sitAmount + (seated ? dt : -dt) / .4f, 0.0f, 1.0f);
     
     // Always update skeleton for animation data (even when rendering model)
@@ -125,13 +133,28 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
 
         const bool preview = !previewAnimation.empty() && characterModel->HasAnimation(previewAnimation);
         vendor::AnimationPlayback playback;
-        playback.clip = preview ? previewAnimation : StateClip(sm.current);
+        // Gesture > activity clip > walking variant (running, carrying, tired) > the state's clip.
+        std::string clip = StateClip(sm.current);
+        double clipTime = animationTime;
+        bool loop = true;
+        if (sm.current == CharacterState::Walking) {
+            const std::string& variant = IsChasing() ? movementClips.run
+                : traits.numCrops > 0 ? movementClips.carry
+                : needs.value[NeedEnergy] < .2f ? movementClips.tired : std::string();
+            if (HasClip(variant)) clip = variant;
+        } else if (emoteTimer > 0 && HasClip(emoteClip) && sitAmount == 0 && !clipSeated) {
+            clip = emoteClip;
+        } else if (HasClip(actionClip)) {
+            clip = actionClip; clipTime = actionTime; loop = actionLoop;
+        }
+        playback.clip = preview ? previewAnimation : clip;
         playback.previousClip = !preview && sm.isTransitioning ? StateClip(sm.previous) : "";
-        playback.timeSeconds = preview ? previewTime : animationTime;
+        playback.timeSeconds = preview ? previewTime : clipTime;
         playback.previousTimeSeconds = animationTime;
         playback.blend = preview ? 1.0f : sm.GetBlend();
-        playback.loop = preview ? previewLoop : true;
+        playback.loop = preview ? previewLoop : loop;
         playback.inPlace = true;
+        lastModelTransform = transform; drawn = true;
         characterModel->Render(shader, transform, skeleton, playback, sitAmount);
     } else {
         // Fallback to skeleton rendering
@@ -218,6 +241,7 @@ void NPC::Idle() {
 void NPC::ClearJobs() {
     jobs.clear();
     activityHours = 0;
+    actionClip.clear(); queuedClip.clear(); handProp.clear(); clipSeated = false;
     hidden = false;
     route.clear(); routeX = routeZ = -1;
     workTimer = 0;
@@ -246,16 +270,48 @@ bool NPC::Holds(JobType type) const {
     return std::any_of(jobs.begin(), jobs.end(), [&](const Job& job) { return job.type == type; });
 }
 
+bool NPC::HoldsSpot(int spotIndex) const {
+    if (spotIndex < 0) return false;
+    if (activityHours > 0 && activity.spotIndex == spotIndex) return true;
+    return std::any_of(jobs.begin(), jobs.end(), [&](const Job& job) { return job.spotIndex == spotIndex; });
+}
+
+int NPC::HeldSpot() const {
+    if (activityHours > 0 && activity.spotIndex >= 0) return activity.spotIndex;
+    for (const auto& job : jobs) if (job.spotIndex >= 0) return job.spotIndex;
+    return -1;
+}
+
+void NPC::PlayAction(const std::string& clip, bool loop) {
+    if (clip != actionClip || !loop) actionTime = 0;
+    actionClip = clip;
+    actionLoop = loop;
+}
+
+void NPC::Emote(const std::string& clip, float seconds) {
+    if (!HasClip(clip) || sm.current == CharacterState::Walking) return;
+    emoteClip = clip;
+    emoteTimer = std::max(emoteTimer, seconds);
+}
+
+bool NPC::BoneTransform(const std::string& bone, glm::mat4& out) const {
+    glm::mat4 local;
+    if (!drawn || hidden || !characterModel || !characterModel->LastBoneTransform(bone, local)) return false;
+    out = lastModelTransform * local;
+    for (int i = 0; i < 3; ++i) out[i] = glm::vec4(glm::normalize(glm::vec3(out[i])), 0); // drop the scale
+    return true;
+}
+
 std::string NPC::CurrentJobText() const {
-    char text[96];
+    char text[128];
     if (activityHours > 0) {
-        std::snprintf(text, sizeof text, "%s (%.1f h left)", JobName(activity.type), activityHours);
+        std::snprintf(text, sizeof text, "%s (%.1f h left)", activity.label.empty() ? JobName(activity.type) : activity.label.c_str(), activityHours);
         return text;
     }
     if (workTimer > 0) return "Working";
     if (jobs.empty()) return "Idle";
     const Job& job = jobs.front();
-    if (IsActivity(job.type)) return std::string("Walking: ") + JobName(job.type);
+    if (IsActivity(job.type)) return std::string("Walking: ") + (job.label.empty() ? JobName(job.type) : job.label.c_str());
     std::snprintf(text, sizeof text, "%s tile (%d, %d)", JobName(job.type), job.x, job.z);
     return text;
 }
@@ -266,6 +322,18 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
         if (activityHours <= 0) {
             activityHours = 0;
             if (hidden) lastJobResult = "Woke up";
+            needs.Fill(activity.fills);
+            if (!activity.chore.empty()) chores.lastDone[activity.chore] = clockNow;
+            if (activity.earn > 0) traits.money += activity.earn;
+            if (activity.type == JobType::UseSpot || activity.type == JobType::Eat) lastJobResult = "Done: " + activity.label;
+            handProp.clear();
+            const bool wasSeated = (activity.type == JobType::VisitTavern || activity.seated);
+            actionClip.clear(); queuedClip.clear(); clipSeated = false;
+            if (wasSeated && HasClip(movementClips.standUp)) {
+                // Stand up: hold the job queue while the clip plays.
+                PlayAction(movementClips.standUp, false);
+                workTimer = float(characterModel->GetAnimationDuration(movementClips.standUp));
+            }
             if (activity.type == JobType::VisitTavern) {
                 const int paid = std::min(activity.price, traits.money);
                 traits.money -= paid;
@@ -279,7 +347,7 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
     }
     if (workTimer > 0) {
         workTimer -= dt;
-        if (workTimer <= 0) { workTimer = 0; Idle(); }
+        if (workTimer <= 0) { workTimer = 0; actionClip.clear(); handProp.clear(); Idle(); }
         return;
     }
     if (jobs.empty()) return;
@@ -299,7 +367,7 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
             route.erase(route.begin());
             waypoint = route.front(); waypoint.y = worldPosition.y;
         }
-        Move(waypoint, moveSpeed, dt);
+        Move(waypoint, job.type == JobType::Chase ? moveSpeed * 2.0f : moveSpeed, dt);
         return;
     }
     route.clear(); routeX = routeZ = -1;
@@ -336,11 +404,17 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
             traits.seeds += bought;
             lastJobResult = "Bought " + std::to_string(bought) + " seeds for " + std::to_string(bought * job.price) + " coins";
         }
+        previewAnimation.clear();
+        handProp = job.prop;
+        const bool sit = job.type == JobType::VisitTavern || job.seated;
+        clipSeated = sit && HasClip(job.clip);
+        if (clipSeated && HasClip(movementClips.sitDown)) {
+            PlayAction(movementClips.sitDown, false); // then the seated loop
+            queuedClip = job.clip;
+        } else PlayAction(job.clip, true);
         if (job.type == JobType::Store || job.type == JobType::FetchCrops) {
-            previewAnimation.clear();
             sm.ChangeState(CharacterState::UsingTool, 0.15f);
-        } else if (job.type == JobType::VisitTavern) {
-            previewAnimation.clear();
+        } else if (sit) {
             sm.ChangeState(CharacterState::Sitting, 0.4f);
         } else Idle();
         return;
@@ -348,7 +422,10 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
     if (!DoJob(farm, job)) { Idle(); return; }
     previewAnimation.clear();
     sm.ChangeState(CharacterState::UsingTool, 0.15f);
-    workTimer = 1.5f;
+    PlayAction(job.clip, false);
+    handProp = job.prop;
+    // Long enough for the clip to read (a Mixamo gesture is 2-4 s), short enough to keep farming.
+    workTimer = HasClip(job.clip) ? std::clamp(float(characterModel->GetAnimationDuration(job.clip)), 1.2f, 3.0f) : 1.5f;
 }
 
 // Recheck the tile on arrival; it may have changed since the job was planned.

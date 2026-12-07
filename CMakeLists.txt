@@ -103,6 +103,11 @@ add_executable(hud-preview tools/hud_preview.cpp)
 target_link_libraries(hud-preview PRIVATE GameRuntime)
 set_target_properties(hud-preview PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
+# Runs the village headless for a while and saves pictures (build/bin/Debug/village-shot.exe <script>, run from build).
+add_executable(village-shot tools/village_shot.cpp)
+target_link_libraries(village-shot PRIVATE GameRuntime)
+set_target_properties(village-shot PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 # Set output directories
 set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin

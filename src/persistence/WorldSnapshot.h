@@ -2,6 +2,7 @@
 #include "environment/FarmState.h"
 #include "environment/MapLabel.h"
 #include "environment/Prop.h"
+#include "environment/ActivitySpot.h"
 #include "NPC/Persona.h"
 #include <optional>
 #include <string>
@@ -36,6 +37,7 @@ struct WorldSnapshot {
     FarmState farm;
     std::vector<MapLabel> labels;
     std::vector<Prop> props; // Absent in saves authored before props.
+    std::vector<ActivitySpot> spots; // Spots placed in the editor (absent in older saves); spots from props are rebuilt.
     std::vector<NPCData> npcs{NPCData{}};
     PlayerData player;
     EnvironmentData environment;

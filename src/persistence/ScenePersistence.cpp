@@ -6,7 +6,7 @@
 namespace world {
 WorldSnapshot ScenePersistence::Capture(const Scene& scene) {
     WorldSnapshot s;
-    s.id=scene.worldId; s.farm=scene.farm.CaptureState(); s.labels=scene.labels; s.props=scene.props;
+    s.id=scene.worldId; s.farm=scene.farm.CaptureState(); s.labels=scene.labels; s.props=scene.props; s.spots=scene.spots;
     s.npcs.clear();
     for(const auto& npc:scene.npcs) {
         NPCData d;
@@ -62,6 +62,9 @@ Result ScenePersistence::Restore(Scene& scene, const WorldSnapshot& s) {
         scene.labels.swap(labels);
         scene.props.swap(props);
         scene.farm.SetOccupancy(scene.props); scene.collidersDirty=true; ++scene.propsRevision;
+        scene.spots=s.spots;        // the editor's spots; nobody holds one since jobs aren't saved
+        scene.RebuildPropSpots();   // plus the ones next to props
+        scene.events.Reset();
         scene.player.Restore(s.player.position,s.player.lookDegrees);
         scene.purse={s.player.money,s.player.seeds,s.player.crops};
         for(auto& owner:scene.seatOwners) owner.clear(); // jobs aren't saved, so nobody holds a seat

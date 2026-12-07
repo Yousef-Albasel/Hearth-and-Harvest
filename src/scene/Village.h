@@ -25,6 +25,11 @@ struct PropCatalogEntry {
         glm::vec3 offset{0};         // from the model's base, in world units (the flame's height)
         float glow = 1;              // how brightly the model's own light-colored parts shine
     } light;
+    // Activity spots beside every copy of this model ("spots" in village.json): a kind from
+    // activities.json, where to stand (world units in the model's frame: x right, z front) and which
+    // way to face (degrees from the model's front; default: toward the model).
+    struct SpotRule { std::string kind; glm::vec2 at{0}; float yawDeg = 0; bool faceModel = true; };
+    std::vector<SpotRule> spots;
 };
 
 struct Farmstead {

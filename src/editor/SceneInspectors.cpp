@@ -66,6 +66,22 @@ static void DrawNPC(EditorContext& c) {
         if (ImGui::Button("Clear jobs")) npc.ClearJobs();
         if (!c.state.running) ImGui::TextWrapped("Simulation paused. Resume or Step to run jobs.");
     }
+    if (Section("Needs and plan")) {
+        const auto& needs = npc.GetNeeds();
+        for (int n = 0; n < NeedCount; ++n) {
+            ImGui::ProgressBar(needs.value[n], ImVec2(120, 0), "");
+            ImGui::SameLine(); ImGui::Text("%s %.2f", NeedName(NeedIndex(n)), needs.value[n]);
+        }
+        ImGui::Text("Likes the player: %+.2f", c.scene.events.Liking(c.scene, npc.GetId()));
+        const auto& goal = npc.GetDailyGoal();
+        if (!goal.option.empty()) ImGui::TextWrapped("Goal today: %s (+%.1f) %s", goal.option.c_str(), goal.bonus, goal.why.c_str());
+        if (!npc.GetPlanNote().empty()) ImGui::TextWrapped("Last plan: %s", npc.GetPlanNote().c_str());
+        if (npc.GetTraits().IsFarmer() && ImGui::TreeNode("Options right now")) {
+            const size_t index = size_t(c.scene.selectedNPC);
+            for (const auto& option : c.scene.PlanOptions(index)) ImGui::BulletText("%.2f  %s", option.score, option.label.c_str());
+            ImGui::TreePop();
+        }
+    }
     if (Section("Physics")) {
         const auto& p = npc.GetPhysics();
         ImGui::Text("Velocity: %.2f, %.2f, %.2f", p.velocity.x, p.velocity.y, p.velocity.z);
@@ -94,6 +110,45 @@ void RegisterSceneInspectors(std::vector<EditorObject>& objects) {
             ImGui::Text("Tavern seats: %d of %d taken", taken, int(c.scene.seatOwners.size()));
             ImGui::Text("Player: %d coins, %d seeds, %d crops", c.scene.purse.money, c.scene.purse.seeds, c.scene.purse.crops);
             ImGui::TextDisabled("Prices: assets/world/market.json (read at start).");
+        }
+        if (Section("Village life")) {
+            auto& scene = c.scene;
+            ImGui::TextWrapped("%s", scene.events.status.empty() ? "Quiet: no raiders, no thief." : scene.events.status.c_str());
+            if (ImGui::Button("Send crows")) scene.events.SendCrows(scene);
+            ImGui::SameLine();
+            if (ImGui::Button("Send a fox")) scene.events.SendCrows(scene, "", true);
+            ImGui::SameLine();
+            if (ImGui::Button("Send the thief")) scene.events.SendThief(scene);
+            ImGui::SeparatorText("Activity spots");
+            static int kindPick = 0;
+            std::vector<const char*> kinds;
+            for (const auto& [id, kind] : scene.activities.kinds) kinds.push_back(id.c_str());
+            if (!kinds.empty()) {
+                kindPick = std::clamp(kindPick, 0, int(kinds.size()) - 1);
+                ImGui::Combo("Kind", &kindPick, kinds.data(), int(kinds.size()));
+                if (ImGui::Button("Add where the player stands")) {
+                    const auto p = scene.player.GetPosition();
+                    scene.AddSpot(kinds[kindPick], {p.x, scene.farm.GetHeightAt(p.x, p.z), p.z}, 0);
+                }
+            }
+            std::string removeId;
+            for (auto& spot : scene.spots) {
+                ImGui::PushID(spot.id.c_str());
+                const std::string label = spot.kind + (spot.fromProp ? "  (from prop)" : "") + (spot.owner.empty() ? "" : "  - " + spot.owner);
+                if (spot.fromProp) ImGui::BulletText("%s at %.1f, %.1f", label.c_str(), spot.position.x, spot.position.z);
+                else if (ImGui::TreeNode(label.c_str())) {
+                    glm::vec3 position = spot.position;
+                    float yaw = glm::degrees(spot.yaw);
+                    bool changed = Vector3("Position", position);
+                    changed |= ImGui::DragFloat("Facing", &yaw, 1, 0, 0, "%.0f deg");
+                    if (changed) scene.UpdateSpot(spot.id, spot.kind, position, glm::radians(yaw));
+                    if (ImGui::Button("Remove")) removeId = spot.id;
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+            if (!removeId.empty()) scene.RemoveSpot(removeId);
+            ImGui::TextDisabled("Props add spots through \"spots\" in village.json; added spots save with the world.");
         }
         if (Section("Shadows and atmosphere")) {
             auto& g = c.scene.graphics;

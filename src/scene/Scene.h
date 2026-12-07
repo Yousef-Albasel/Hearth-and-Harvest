@@ -1,5 +1,9 @@
 #pragma once
 #include "NPC/JobPlanner.h"
+#include "NPC/Activities.h"
+#include "NPC/UtilityPlanner.h"
+#include "environment/ActivitySpot.h"
+#include "scene/VillageEvents.h"
 #include "environment/Farm.h"
 #include "environment/Colliders.h"
 #include "environment/Sky.h"
@@ -68,6 +72,25 @@ public:
     std::vector<std::unique_ptr<NPC>> npcs;
     std::vector<VillagePlaces> routines; // per NPC: home, well, barn, market and plaza spots for the daily routine
     Economy economy;                     // prices and opening hours (assets/world/market.json)
+    // Living villagers (docs/living-villagers.md): what they can do at activity spots, the spots,
+    // and trouble around the village (raiders, a thief, how villagers feel about the player).
+    ActivityLibrary activities;          // assets/world/activities.json
+    std::vector<world::ActivitySpot> spots;
+    void RebuildPropSpots();             // drop and rebuild the spots that catalog rules put next to props
+    std::string AddSpot(const std::string& kind, glm::vec3 position, float yaw);
+    bool UpdateSpot(const std::string& id, const std::string& kind, glm::vec3 position, float yaw);
+    bool RemoveSpot(const std::string& id);
+    VillageEvents events;
+    // Each villager's last scored options ("fish 1.42, farm 1.10, chat .80"), for the inspector.
+    std::vector<ScoredOption> PlanOptions(size_t index);
+    // What a farmer's planner sees now; seat: the tavern seat offered (-1 none).
+    PlanContext PlanContextFor(size_t index, int& seat);
+    // Sets each job's clip and hand prop for this villager's model.
+    void DressJobs(const NPC& npc, std::vector<Job>& jobs) const;
+    // The first clip of activities.json's list for `key` that this villager's model has ("" if none).
+    std::string ClipFor(const NPC& npc, const std::string& key, bool randomPick = false) const;
+    // A held prop's world transform (false when the villager holds nothing or its model is missing).
+    bool HandPropTransform(const NPC& npc, std::string& model, glm::mat4& transform);
     // Tavern garden seats; seatOwners[i] is the id of the NPC holding seat i tonight ("" when free).
     std::vector<VillageLayout::Seat> tavernSeats;
     std::vector<std::string> seatOwners;

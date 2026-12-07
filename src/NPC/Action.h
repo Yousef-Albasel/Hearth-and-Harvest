@@ -1,12 +1,15 @@
 #pragma once
 #include <deque>
+#include <string>
 #include <glm/glm.hpp>
 
 // One unit of work on one tile. The engine plans jobs and rechecks the tile on arrival.
 // Farm jobs (Water..Till) act on a plot tile and play the tool animation.
-// Activities (Store..Serve) walk to a place and stay there for `hours` of game time.
+// Activities (Store onward) walk to a place and stay there for `hours` of game time.
+// UseSpot: an activity spot (bench, chopping block, fishing spot...); Eat: a meal at home;
+// Chase: run at crows or a thief to scare them off.
 enum class JobType { Water, Harvest, Plant, Clear, Till, Store, Rest, Sleep, Chat,
-    FetchCrops, SellCrops, BuySeeds, VisitTavern, Serve };
+    FetchCrops, SellCrops, BuySeeds, VisitTavern, Serve, UseSpot, Eat, Chase };
 
 struct Job {
     JobType type = JobType::Water;
@@ -16,6 +19,17 @@ struct Job {
     glm::vec3 lookAt{0};   // activities: what to face on arrival (the barn, the plaza, a stall)
     glm::vec3 spot{0};     // activities: exact place to stand (a tavern seat) instead of the tile center
     int count = 0, price = 0; // market and tavern: how many to buy, coins each (fixed when planned)
+    // Needs-based planning (see UtilityPlanner.h):
+    std::string label;     // what the villager is doing, for people ("Fish at the pond"); "" uses JobName
+    std::string kind;      // UseSpot: the activity kind id
+    int spotIndex = -1;    // UseSpot: index into Scene::spots (reserved while held)
+    float fills[4] = {};   // need gains when the activity ends (NeedCount entries, see Needs.h)
+    std::string chore;     // chore marked done when the activity ends
+    int earn = 0;          // coins earned when the activity ends
+    bool seated = false;   // sit down for the activity
+    // Set by the scene from activities.json, for the villager's model:
+    std::string clip;      // clip to play while working or staying ("" = the state's clip)
+    std::string prop;      // hand prop id ("" = empty hands)
 };
 
 inline const char* JobName(JobType type) {
@@ -34,6 +48,9 @@ inline const char* JobName(JobType type) {
     case JobType::BuySeeds: return "Buy seeds at the market";
     case JobType::VisitTavern: return "Visit the tavern";
     case JobType::Serve: return "Serve customers";
+    case JobType::UseSpot: return "Activity";
+    case JobType::Eat: return "Eat at home";
+    case JobType::Chase: return "Chase off";
     }
     return "?";
 }

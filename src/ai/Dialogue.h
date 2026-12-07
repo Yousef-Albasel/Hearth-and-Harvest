@@ -56,6 +56,13 @@ public:
     static double Now();
     std::string ChatPartner(const std::string& id) const; // the neighbour this villager is chatting with, or ""
 
+    // For the rest of the game (src/scene/VillageEvents.cpp): how a villager feels about the player,
+    // -1..1 (saved with the villager's state), deeds that change it, and a speech bubble for a line
+    // the game says without the model (a grumble, a greeting, "Stop, thief!").
+    float Relationship(const std::string& id) const { const auto it = relationship.find(id); return it == relationship.end() ? 0.0f : it->second; }
+    void AdjustRelationship(const std::string& id, float delta);
+    void ShowBubble(const std::string& id, const std::string& text, double seconds) { bubbles[id] = {text, Now() + seconds}; }
+
     VillageDB db;
     LlmClient llm;
     LlmClient embedder;                 // second, small server: all-MiniLM-L6-v2 sentence vectors for recall

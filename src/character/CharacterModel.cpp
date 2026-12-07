@@ -71,6 +71,14 @@ static glm::vec3 BonePosition(const vendor::Model& model, const std::vector<glm:
     return glm::vec3(0);
 }
 
+bool CharacterModel::LastBoneTransform(const std::string& bone, glm::mat4& out) const {
+    if (!poseCache.valid) return false;
+    const auto& bones = m_model.GetBones();
+    for (size_t i = 0; i < bones.size() && i < poseCache.pose.size(); ++i)
+        if (bones[i].name == bone) { out = poseCache.pose[i] * glm::inverse(bones[i].offsetMatrix); return true; }
+    return false;
+}
+
 CharacterModel::SeatFit CharacterModel::GetSeatFit() const {
     if (seatFit) return *seatFit;
     vendor::AnimationPlayback idle;

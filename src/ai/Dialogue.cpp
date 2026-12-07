@@ -383,6 +383,11 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     (void)kPlayer;
 }
 
+void Dialogue::AdjustRelationship(const std::string& id, float delta) {
+    float& r = relationship[id];
+    r = std::clamp(r + delta, -1.0f, 1.0f);
+}
+
 void Dialogue::Remember(Memory m) {
     if (EmbedderReady()) { // saved once its vector arrives (milliseconds)
         LlmRequest r; r.embedInput = EmbedText(m.text);

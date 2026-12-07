@@ -232,6 +232,9 @@ void Scene::Init() {
         farm.Init(32, 2);
     }
     PlaceVillagers(*this, village);
+    std::string activityError;
+    activities=LoadActivities("../assets/world/activities.json", activityError);
+    if(!activityError.empty()) Log("Activities unavailable, using defaults: " + activityError);
     std::string economyError;
     economy=LoadEconomy("../assets/world/market.json", economyError);
     if(!economyError.empty()) Log("Market prices unavailable, using defaults: " + economyError);
@@ -327,6 +330,9 @@ void Scene::Init() {
                 if(tile.x<0 || !reach[size_t(tile.y)*n+tile.x]) missing+=(missing.empty()?"":", ")+name;
         if(!missing.empty()) Log(npcs[i]->GetTraits().name+" can't reach: "+missing);
     }
+    RebuildPropSpots();
+    events.Reset();
+    Log("Activity spots: " + std::to_string(spots.size()) + ".");
     const auto start=village.playerStart;
     player.Restore({start.x, farm.GetHeightAt(start.x, start.z), start.z}, {village.playerYaw, 0});
     player.Update(0, farm.GetHeightAt(start.x, start.z));
@@ -354,7 +360,8 @@ static void SeparateWalkersPass(Scene& scene, bool includePlayer) {
             const auto pp=scene.player.GetPosition();
             const auto solved=scene.Colliders().Resolve(p,Scene::playerRadius);
             scene.player.SetPosition({solved.x,pp.y,solved.y});
-            const auto npcSolved=scene.Colliders().Resolve(n,Scene::npcRadius);
+            // Seated villagers stay on their bench (benches are solid to walkers).
+            const auto npcSolved=walkers[i]->IsSeated() ? n : scene.Colliders().Resolve(n,Scene::npcRadius);
             walkers[i]->SetTransform({npcSolved.x,pn.y,npcSolved.y},walkers[i]->GetRotation(),walkers[i]->GetScale());
         }
     }
@@ -385,11 +392,36 @@ static void PlanNPC(Scene& scene, size_t index) {
     day.day = scene.clock.Day();
     day.id = unsigned(index);
     if (npc.GetTraits().IsKeeper()) {
-        for (const auto& job : PlanKeeperDay(scene.routines[index], day, scene.economy)) npc.QueueJob(job);
+        auto jobs = PlanKeeperDay(scene.routines[index], day, scene.economy);
+        scene.DressJobs(npc, jobs);
+        for (const auto& job : jobs) npc.QueueJob(job);
         return;
     }
     if (npc.GetTraits().IsMerchant()) {
-        for (const auto& job : PlanMerchantDay(scene.routines[index], day, scene.economy)) npc.QueueJob(job);
+        auto jobs = PlanMerchantDay(scene.routines[index], day, scene.economy);
+        scene.DressJobs(npc, jobs);
+        for (const auto& job : jobs) npc.QueueJob(job);
+        return;
+    }
+    if (npc.GetTraits().IsFarmer()) {
+        // Needs-based plan (UtilityPlanner.h): the best-scoring option becomes the queue.
+        int seat = -1;
+        auto options = ScoreOptions(scene.PlanContextFor(index, seat));
+        if (options.empty()) return;
+        std::string note;
+        for (size_t i = 0; i < options.size() && i < 4; ++i) {
+            char line[96];
+            std::snprintf(line, sizeof line, "%s%s %.2f", i ? ", " : "", options[i].id.c_str(), options[i].score);
+            note += line;
+        }
+        npc.SetPlanNote(note);
+        auto jobs = options.front().jobs;
+        scene.DressJobs(npc, jobs);
+        for (const auto& job : jobs) {
+            npc.QueueJob(job);
+            if (job.type == JobType::VisitTavern && seat >= 0) scene.seatOwners[seat] = npc.GetId();
+            if (job.spotIndex >= 0 && job.spotIndex < int(scene.spots.size())) scene.spots[job.spotIndex].owner = npc.GetId();
+        }
         return;
     }
     VillagePlaces places = scene.routines[index];
@@ -451,10 +483,19 @@ void Scene::Update(float dt, bool updatePlayer) {
     for (auto& npcPtr : npcs) {
         NPC& npc=*npcPtr;
         const size_t index=&npcPtr-npcs.data();
+        npc.PassTime(float(hours), clock.totalHours);
+        if (!npc.GetTraits().IsFarmer()) npc.GetNeeds() = {}; // keeper and merchant run a fixed routine, no planner
+        if (npc.GetModel())
+            npc.SetMovementClips({ClipFor(npc,"run"),ClipFor(npc,"walk_carry"),ClipFor(npc,"walk_tired"),ClipFor(npc,"sit_down"),ClipFor(npc,"stand_up")});
         // Stops and faces whoever it is talking to: the player, or a neighbour (ai/Chatter.cpp).
         const std::string chatPartner = dialogue.ChatPartner(npc.GetId());
         const NPC* neighbour = chatPartner.empty() ? nullptr : FindNPC(chatPartner);
         const bool listening = (dialogue.IsOpen() && dialogue.TalkingTo() == npc.GetId()) || neighbour;
+        // Gesture while its speech bubble shows (a chat with a neighbour, or a reply to the player).
+        if (listening && dialogue.Bubbles().count(npc.GetId()) && dialogue.Bubbles().at(npc.GetId()).until > ai::Dialogue::Now() && !npc.IsEmoting())
+            npc.Emote(ClipFor(npc,"talk",true), 3);
+        if (dialogue.IsOpen() && dialogue.TalkingTo() == npc.GetId() && dialogue.Replying() && !npc.IsEmoting())
+            npc.Emote(ClipFor(npc,"talk",true), 3);
         if (!listening && npc.ReadyToPlan(dt)) PlanNPC(*this, index);
         const auto previousPosition=npc.GetPosition();
         if (listening) npc.Listen(neighbour ? neighbour->GetPosition() : player.GetPosition(), dt);
@@ -474,6 +515,13 @@ void Scene::Update(float dt, bool updatePlayer) {
         npc.ResolveGround(farm);
         if (npc.tavernPayment > 0) PayKeeper(*this, npc);
     }
+    // Activity spots are held by whoever is at one or heading there.
+    for (auto& spot : spots) spot.owner.clear();
+    for (const auto& npc : npcs) {
+        const int held = npc->HeldSpot();
+        if (held >= 0 && held < int(spots.size())) spots[held].owner = npc->GetId();
+    }
+    events.Update(*this, dt, hours);
     // A seat stays reserved while its owner is on the way or sitting.
     for (auto& owner : seatOwners) {
         const NPC* holder = owner.empty() ? nullptr : FindNPC(owner);
@@ -543,12 +591,14 @@ std::string Scene::TradeHint() const {
     if (!economy.MarketOpen(clock.HourOfDay()) || !merchant)
         return "Market closed (opens " + Hour(economy.marketOpen) + ")";
     const std::string& name = merchant->GetTraits().name;
+    if (PlayerNearMerchant() && MerchantAtStall() && events.MerchantRefuses(*this)) return name + " won't trade with you   [T] Talk";
     if (PlayerNearMerchant() && MerchantAtStall()) return "[E] Trade with " + name + "   [T] Talk";
     if (FlatDistance(merchant->GetPosition(), player.GetPosition()) < 8) return "Walk up to " + name + " to trade";
     return name + " is at the other stall";
 }
 std::vector<Scene::Deal> Scene::TradeDeals() const {
-    const int crop = economy.cropPrice, seed = std::max(1, economy.seedPrice);
+    const int crop = std::max(1, int(std::round(economy.cropPrice * events.CropPriceFactor(*this))));
+    const int seed = std::max(1, int(std::round(economy.seedPrice * events.SeedPriceFactor(*this))));
     return {
         {"Sell all crops (" + std::to_string(purse.crops) + ")", purse.crops * crop, purse.crops > 0},
         {"Sell 1 crop", crop, purse.crops > 0},
@@ -559,11 +609,12 @@ std::vector<Scene::Deal> Scene::TradeDeals() const {
 void Scene::Trade(int deal) {
     const auto deals = TradeDeals();
     if (!tradeOpen || deal < 0 || deal >= int(deals.size()) || !deals[deal].possible) return;
-    const int seed = std::max(1, economy.seedPrice);
+    const int seed = std::max(1, int(std::round(economy.seedPrice * events.SeedPriceFactor(*this))));
+    const int cropPrice = std::max(1, int(std::round(economy.cropPrice * events.CropPriceFactor(*this))));
     const int sold = deal == 0 ? purse.crops : deal == 1 ? 1 : 0, bought = deal == 2 ? 1 : deal == 3 ? 5 : 0;
     purse.crops -= sold; purse.seeds += bought;
-    purse.money += sold * economy.cropPrice - bought * seed;
-    interactionMessage = sold ? "Sold " + std::to_string(sold) + (sold == 1 ? " crop" : " crops") + " for " + std::to_string(sold * economy.cropPrice) + " coins"
+    purse.money += sold * cropPrice - bought * seed;
+    interactionMessage = sold ? "Sold " + std::to_string(sold) + (sold == 1 ? " crop" : " crops") + " for " + std::to_string(sold * cropPrice) + " coins"
                               : "Bought " + std::to_string(bought) + (bought == 1 ? " seed" : " seeds") + " for " + std::to_string(bought * seed) + " coins";
     messageTimer = 2.5f; Log(interactionMessage);
 }
@@ -573,7 +624,10 @@ void Scene::Interact() {
         interactionMessage = message; messageTimer = 2.5f; Log(message);
     };
     // The merchant comes first, so E at the market never tills or plants by accident.
-    if (PlayerNearMerchant() && MerchantAtStall()) { tradeOpen = !tradeOpen; return; }
+    if (PlayerNearMerchant() && MerchantAtStall()) {
+        if (events.MerchantRefuses(*this)) { say(Merchant()->GetTraits().name + " turns away. He won't trade with you."); return; }
+        tradeOpen = !tradeOpen; return;
+    }
     if (NPC* npc = TalkTarget(false)) { dialogue.Open(*this, *npc); return; }
     if (PlayerAtMarket()) { say(TradeHint()); return; }
     const TileType before = farm.GetTileTypeAt(p.x, p.z);
@@ -583,7 +637,11 @@ void Scene::Interact() {
     }
     const auto result = farm.Interact(p.x, p.z);
     if (result.success && before == TileType::Plot) --purse.seeds;
-    if (result.success && before == TileType::Grown) ++purse.crops;
+    if (result.success && before == TileType::Grown) {
+        ++purse.crops;
+        int tx, tz;
+        if (farm.GetTerrain().WorldToTile(p.x, p.z, tx, tz)) events.PlayerHarvested(*this, tx, tz);
+    }
     if (!result.message.empty()) say(result.message);
 }
 NPC* Scene::TalkTarget(bool includeMerchant) {

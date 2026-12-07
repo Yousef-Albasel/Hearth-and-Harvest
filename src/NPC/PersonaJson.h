@@ -10,6 +10,8 @@ inline void to_json(nlohmann::json& j, const NPCTraits& t) {
         {"traits",{{"greed",t.personality.greed},{"honesty",t.personality.honesty},{"friendliness",t.personality.friendliness},{"courage",t.personality.courage}}}};
     if(!t.backstory.empty()) j["backstory"]=t.backstory;
     if(!t.speech.empty()) j["speech"]=t.speech;
+    if(!t.drives.empty()) j["drives"]=t.drives;
+    if(!t.likes.empty()) j["likes"]=t.likes;
     if(!t.examples.empty()) {
         j["examples"]=nlohmann::json::array();
         for(const auto& e:t.examples) {
@@ -56,10 +58,17 @@ inline void from_json(const nlohmann::json& j, NPCTraits& t) {
     }
     parsed.backstory = j.value("backstory", parsed.backstory);
     parsed.speech = j.value("speech", parsed.speech);
+    if(j.contains("drives"))
+        for(const auto& [need, weight] : j.at("drives").items()) {
+            if(need!="hunger" && need!="energy" && need!="social" && need!="fun" && need!="money")
+                throw std::invalid_argument("drives." + need + " is not a need (hunger, energy, social, fun, money)");
+            parsed.drives[need] = weight.get<float>();
+        }
+    if(j.contains("likes")) parsed.likes = j.at("likes").get<std::vector<std::string>>();
     if(j.contains("examples"))
         for(const auto& e : j.at("examples"))
             parsed.examples.push_back({e.at("player").get<std::string>(), e.at("reply").get<std::string>(),
                 e.value("action", std::string("say_only")), e.value("target", std::string()), e.value("amount", 0)});
-    if(!parsed.Valid()) throw std::invalid_argument("NPC needs a name (1-128 bytes), persona (1-2048 bytes), a model id, a valid farm, role farmer|tavern_keeper|merchant and leisure plaza|tavern|home");
+    if(!parsed.Valid()) throw std::invalid_argument("NPC needs a name (1-128 bytes), persona (1-2048 bytes), a model id, a valid farm, role farmer|tavern_keeper|merchant and leisure plaza|tavern|home, drives 0.2-3");
     t = std::move(parsed);
 }

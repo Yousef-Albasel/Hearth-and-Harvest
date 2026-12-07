@@ -1,6 +1,7 @@
 #pragma once
 #include "Persona.h"
 #include "Action.h"
+#include "Needs.h"
 #include "environment/Tile.h"
 
 class Farm;
@@ -42,6 +43,24 @@ class NPC{
         float sitAmount = 0.0f;    // 0 standing .. 1 seated (tavern visits); eases over ~0.4 s
         int storedCrops = 0;       // crops kept in the barn (saved with the world)
         float moveSpeed = 3.0f;
+
+        // Needs-based life (UtilityPlanner.h). The scene drains needs with the clock and plans
+        // when the queue runs dry; activities fill needs when they end.
+        Needs needs;
+        Chores chores;
+        DailyGoal goal;
+        double clockNow = 0;        // GameClock::totalHours, for chores done
+        std::string planNote;      // the last plan's top options with scores, for the inspector
+        // Animation beyond the state clips (names from activities.json, already checked on the model).
+        std::string actionClip;     // playing while at an activity or working ("" = the state's clip)
+        bool actionLoop = true;
+        float actionTime = 0;       // seconds since actionClip started
+        std::string queuedClip;     // loop clip after a one-shot intro (sitting down)
+        std::string handProp;       // hand prop id while at an activity
+        bool clipSeated = false;    // the seated pose comes from the clip, not the procedural overlay
+        std::string emoteClip;      // a short gesture (wave, argue, talk) over everything else
+        float emoteTimer = 0;
+        struct MovementClips { std::string run, carry, tired, sitDown, standUp; } movementClips;
 
         Skeleton skeleton;
         StateMachine sm;
@@ -139,7 +158,7 @@ class NPC{
         // What the NPC is doing now, for the inspector: "Sleep (5.2 h left)", "Water tile (51, 24)"...
         std::string CurrentJobText() const;
         bool IsHidden() const { return hidden; }
-        bool IsSeated() const { return sitAmount > 0; }
+        bool IsSeated() const { return sitAmount > 0 || (activityHours > 0 && clipSeated); }
         int GetStoredCrops() const { return storedCrops; }
         void SetStoredCrops(int crops) { storedCrops = std::max(0, crops); }
         // True while the NPC is at, or on its way to, a job of this type (tavern seat reservations).
@@ -150,6 +169,28 @@ class NPC{
         float GetMoveSpeed() const { return moveSpeed; }
         void SetMoveSpeed(float speed) { moveSpeed = std::clamp(speed, .1f, 15.0f); }
 
+        // Needs, plans and gestures.
+        Needs& GetNeeds() { return needs; }
+        const Needs& GetNeeds() const { return needs; }
+        Chores& GetChores() { return chores; }
+        const Chores& GetChores() const { return chores; }
+        const DailyGoal& GetDailyGoal() const { return goal; }
+        void SetDailyGoal(DailyGoal value) { goal = std::move(value); } // hook for an LLM's daily plan
+        void PassTime(float gameHours, double now) { clockNow = now; needs.Pass(gameHours, hidden); }
+        const std::string& GetPlanNote() const { return planNote; }
+        void SetPlanNote(std::string note) { planNote = std::move(note); }
+        void SetMovementClips(MovementClips clips) { movementClips = std::move(clips); }
+        // Plays a clip the model has for a few seconds (only while not walking).
+        void Emote(const std::string& clip, float seconds);
+        bool IsEmoting() const { return emoteTimer > 0; }
+        const std::string& GetHandProp() const { return handProp; }
+        // World transform of a rig bone in the last drawn pose, without the model's scale.
+        bool BoneTransform(const std::string& bone, glm::mat4& out) const;
+        bool HoldsSpot(int spotIndex) const;       // at, or on the way to, this activity spot
+        int HeldSpot() const;                      // the activity spot it is at or heading to (-1 none)
+        bool IsChasing() const { return !jobs.empty() && jobs.front().type == JobType::Chase; }
+        const Job* CurrentActivity() const { return activityHours > 0 ? &activity : nullptr; }
+
         // Actions
         void Move(const glm::vec3& targetPosition, float speed, float dt);
         void Idle();
@@ -158,6 +199,10 @@ class NPC{
 
     private:
         std::string StateClip(CharacterState state) const;
+        void PlayAction(const std::string& clip, bool loop);
+        bool HasClip(const std::string& clip) const { return !clip.empty() && characterModel && characterModel->HasAnimation(clip); }
+        mutable glm::mat4 lastModelTransform{1.0f}; // last Render transform (bones are relative to it)
+        mutable bool drawn = false;
         std::vector<glm::vec3> route; // waypoints to the current job's tile
         int routeX = -1, routeZ = -1;
         bool DoJob(Farm& farm, const Job& job);

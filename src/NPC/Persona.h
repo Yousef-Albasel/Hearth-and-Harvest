@@ -1,5 +1,7 @@
 #pragma once
+#include <algorithm>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +28,10 @@ struct NPCTraits {
     // A few exchanges in their voice, with what they did (tier 2 actions: say_only, go_to, refuse...).
     struct Example { std::string player, say, action = "say_only", target; int amount = 0; };
     std::vector<Example> examples;
+    // Optional needs weights for the planner, 0.2..3 (hunger, energy, social, fun, money; default
+    // from the traits above), and activities the villager enjoys ("fish", "bench", "tavern", "chat").
+    std::map<std::string, float> drives;
+    std::vector<std::string> likes;
     bool IsFarmer() const { return role == "farmer"; }
     bool IsKeeper() const { return role == "tavern_keeper"; }
     bool IsMerchant() const { return role == "merchant"; }
@@ -38,7 +44,9 @@ struct NPCTraits {
             farm.width <= 128 && farm.height <= 128 &&
             (role == "farmer" || role == "tavern_keeper" || role == "merchant") &&
             (leisure == "plaza" || leisure == "tavern" || leisure == "home") &&
-            backstory.size() <= 2048 && speech.size() <= 256 && examples.size() <= 8;
+            backstory.size() <= 2048 && speech.size() <= 256 && examples.size() <= 8 &&
+            drives.size() <= 8 && likes.size() <= 16 &&
+            std::all_of(drives.begin(), drives.end(), [](const auto& d) { return d.second >= .2f && d.second <= 3; });
     }
 };
 
