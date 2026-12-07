@@ -22,12 +22,21 @@ struct ActivityKind {
 };
 
 // A model held in the hand while doing something (axe, bucket, rod, mug, basket).
+// The grip is built from the hand, index and thumb bones, so it works for any clip:
+//   "hang"    hangs upright from the fist (bucket, bag)
+//   "upright" stands upright in the palm (mug)
+//   "shaft"   runs through the fist; the head end points "down", "up", "forward" or "forward-up"
 struct HandProp {
     std::string model;               // asset path under assets/
-    std::string bone = "Hand_R";     // rig bone it follows
+    std::string side = "R";          // "R" or "L" hand
+    std::string grip = "hang";
     float length = .6f;              // world units along its longest side
-    glm::vec3 offset{0};             // from the bone, in the bone's frame (world units)
-    glm::vec3 rotationDegrees{0};    // extra rotation in the bone's frame
+    float gripAt = .25f;             // shaft: where the fist holds it, 0 = handle end, 1 = head end
+    std::string head = "down";       // shaft: where the head points
+    int headEnd = 1;                 // shaft: +1 if the head is at the + end of the model's longest axis
+    float roll = 0;                  // shaft: degrees around the shaft
+    bool hasShaft = false;           // shaft: handle end and head end in model coordinates
+    glm::vec3 butt{0}, tip{0};       //        (default: the ends of the model's longest side, head at headEnd)
 };
 
 struct ActivityLibrary {

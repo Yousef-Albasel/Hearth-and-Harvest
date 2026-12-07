@@ -16,7 +16,9 @@
 #include <cstdio>
 #include <crtdbg.h>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -78,6 +80,10 @@ int main(int argc, char** argv) {
     Window window(1280, 720, "village-shot", false);
     if (!window.GetWindow()) return 1;
     {
+        // Never touch the player's own saves/village.db: start from a throwaway copy.
+        std::error_code ec;
+        std::filesystem::copy_file("../saves/village.db", "../saves/village-shot.db", std::filesystem::copy_options::overwrite_existing, ec);
+        ai::Dialogue::databasePath = "../saves/village-shot.db";
         Scene scene; scene.Init();
         Renderer renderer; renderer.Init();
         scene.clock.minutesPerDay = 2;
@@ -96,6 +102,31 @@ int main(int argc, char** argv) {
                     if (f % 40 == 0) { renderer.Viewport().Resize(64, 64); Camera c({0, 5, 0}, {0, 0, -1}, {0, 1, 0}); renderer.Render(scene, c, 64, 64, true); }
                 }
                 Report(scene);
+            }
+            else if (cmd == "pose") {
+                // pose <npc name> <clip> <prop|-> x z yawDeg: stand still at (x, z) playing the clip with the prop in hand.
+                std::string name, clip, prop; float x, z, yaw; in >> name >> std::quoted(clip) >> prop >> x >> z >> yaw;
+                for (auto& n : scene.npcs) {
+                    if (n->GetTraits().name != name) continue;
+                    n->ClearJobs();
+                    n->SetTransform({x, scene.farm.GetHeightAt(x, z), z}, glm::radians(yaw), n->GetScale());
+                    Job job; job.type = JobType::UseSpot; job.label = "Pose"; job.hours = 11; job.clip = clip;
+                    job.prop = prop == "-" ? "" : prop;
+                    job.spot = {x, 0, z}; job.lookAt = {x + std::sin(glm::radians(yaw)), 0, z + std::cos(glm::radians(yaw))};
+                    int tx = 0, tz = 0; scene.farm.GetTerrain().WorldToTile(x, z, tx, tz); job.x = tx; job.z = tz;
+                    n->QueueJob(job);
+                }
+            }
+            else if (cmd == "bone") {
+                // bone <npc name> <bone>: the bone's world axes and position (scale removed)
+                std::string name, bone; in >> name >> bone;
+                for (auto& n : scene.npcs) {
+                    glm::mat4 m;
+                    if (n->GetTraits().name != name || !n->BoneTransform(bone, m)) continue;
+                    std::printf("%s %s at (%.2f %.2f %.2f) x(%.2f %.2f %.2f) y(%.2f %.2f %.2f) z(%.2f %.2f %.2f) npc at (%.2f %.2f %.2f)\n", name.c_str(), bone.c_str(),
+                        m[3].x, m[3].y, m[3].z, m[0].x, m[0].y, m[0].z, m[1].x, m[1].y, m[1].z, m[2].x, m[2].y, m[2].z,
+                        n->GetPosition().x, n->GetPosition().y, n->GetPosition().z);
+                }
             }
             else if (cmd == "crows") { std::string id; in >> id; scene.events.SendCrows(scene, id); }
             else if (cmd == "fox") scene.events.SendCrows(scene, "", true);

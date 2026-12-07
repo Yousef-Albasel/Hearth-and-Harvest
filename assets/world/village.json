@@ -36,9 +36,10 @@
     "labels": [{ "name": "Market", "at": [0, -4.5] }, { "name": "Well", "at": [0, 1.5] }]
   },
   "places": {
-    "chat": [[-2.2, 4.6], [0, 5.6], [2.2, 4.6], [0, 3.6]],
+    "chat": [[0.0, 5.35], [0.65, 4.97], [0.65, 4.22], [0.0, 3.85], [-0.65, 4.22], [-0.65, 4.97]],
     "market": [{ "at": [-4, -2.4], "look": [-4, -4.5] }, { "at": [4, -2.4], "look": [4, -4.5] }],
-    "merchant": [{ "at": [-4, -3.4], "look": [-4, -1] }, { "at": [4, -3.4], "look": [4, -1] }]
+    "merchant": [{ "at": [-4, -3.4], "look": [-4, -1] }, { "at": [4, -3.4], "look": [4, -1] }],
+    "merchantHome": { "house": [-10, -5.2], "door": [-8.2, -5.2] }
   },
   "tavern": {
     "model": "fantasy_inn",
@@ -73,7 +74,8 @@
     { "model": "lantern", "path": "west", "along": 20, "lateral": -2.3 },
     { "model": "lantern", "path": "east", "along": 26, "lateral": -2.3 },
     { "model": "log_stack", "at": [-10, 6.4], "yawDeg": 90 },
-    { "model": "bench", "at": [4.5, 21.5], "yawDeg": -38 }
+    { "model": "bench", "at": [4.5, 21.5], "yawDeg": -38 },
+    { "model": "fantasy_house", "at": [-10, -5.2], "face": [0, -5.2], "label": "Godric's house" }
   ],
   "scatter": [
     {

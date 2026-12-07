@@ -293,8 +293,9 @@ void Scene::Init() {
             continue;
         }
         if(npcs[i]->GetTraits().IsMerchant()) {
-            // Sleeps at the inn; by day keeps one stall at a time, facing his customers.
-            r.home=walkable(village.tavernDoor); r.homeLook=village.tavernDoor*2.0f-village.tavern;
+            // Sleeps at home (or the inn); by day keeps one stall at a time, facing his customers.
+            if(village.hasMerchantHome) { r.home=walkable(village.merchantDoor); r.homeLook=village.merchantHouse; }
+            else { r.home=walkable(village.tavernDoor); r.homeLook=village.tavernDoor*2.0f-village.tavern; }
             for(size_t s=0;s<merchantSpots.size();++s) {
                 r.serveTiles.push_back(walkable(merchantSpots[s]));
                 r.serveSpots.push_back(merchantSpots[s]); r.serveLooks.push_back(village.merchantLooks[s]);
@@ -304,8 +305,13 @@ void Scene::Init() {
         const size_t k=farmer++;
         if(k<village.farmsteads.size()) { r.home=walkable(village.farmsteads[k].door); r.homeLook=village.farmsteads[k].house; }
         r.store=walkable(village.storeSpot); r.storeLook=village.store;
-        if(!village.chatSpots.empty()) r.chat=walkable(village.chatSpots[k%village.chatSpots.size()]);
-        r.chatLook=village.plaza;
+        if(!village.chatSpots.empty()) {
+            // A tight circle, so neighbours who meet there are close enough to talk; each faces its middle.
+            r.chatSpot=village.chatSpots[k%village.chatSpots.size()];
+            r.chat=walkable(r.chatSpot);
+            r.chatLook=glm::vec3(0);
+            for(const auto& c:village.chatSpots) r.chatLook+=c/float(village.chatSpots.size());
+        }
         if(!village.marketSpots.empty()) {
             r.market=walkable(village.marketSpots[k%village.marketSpots.size()]);
             r.marketLook=village.marketLooks[k%village.marketSpots.size()];

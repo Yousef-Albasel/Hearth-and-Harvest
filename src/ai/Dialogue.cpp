@@ -70,7 +70,7 @@ std::string Dialogue::WorldFacts(const Scene& scene, const NPC& npc) const {
 
 void Dialogue::Init(Scene& scene) {
     std::string error;
-    if (!db.Open("../saves/village.db", error)) scene.Log("village.db unavailable: " + error);
+    if (!db.Open(databasePath, error)) scene.Log("village.db unavailable: " + error);
     for (const auto& npc : scene.npcs) {
         db.UpsertNPC(npc->GetId(), npc->GetTraits());
         NPCStateRow state;
@@ -117,7 +117,7 @@ int Dialogue::SlotOf(const Scene& scene, const std::string& id) const {
 
 void Dialogue::Open(Scene& scene, NPC& npc) {
     if (IsOpen()) Close(scene);
-    if (chatting && (chat.a == npc.GetId() || chat.b == npc.GetId())) EndChat(scene, false); // the player cuts in
+    if (chatting && chat.Has(npc.GetId())) EndChat(scene, false); // the player cuts in
     bubbles.erase(npc.GetId());
     npcId = npc.GetId();
     lines.clear(); history.clear(); shownMemories.clear(); reply.clear(); pendingPlayerText.clear();

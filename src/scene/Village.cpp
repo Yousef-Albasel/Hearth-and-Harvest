@@ -401,6 +401,11 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
             v.merchantSpots.push_back(c.World(at(m.at("at"))));
             v.merchantLooks.push_back(c.World(at(m.at("look"))));
         }
+        if (p.contains("merchantHome")) { // his own house: where he sleeps (else the inn)
+            v.merchantDoor = c.World(at(p.at("merchantHome").at("door")));
+            v.merchantHouse = c.World(at(p.at("merchantHome").at("house")));
+            v.hasMerchantHome = true;
+        }
     }
 
     // 4. Farmsteads along the paths. Slot i uses path i % P on its right side, ring i / P:

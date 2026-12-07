@@ -108,9 +108,12 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
     // Company: the plaza or a friend.
     if (!night && places.chat.x >= 0) {
         Job chat = Stay(JobType::Chat, places.chat, .75f, places.chatLook);
+        chat.spot = places.chatSpot; // its own place in the circle, facing the middle
         chat.fills[NeedSocial] = .35f; chat.fills[NeedFun] = .1f;
         const float evening = InWindow(hour, 17, 21) ? .25f : 0;
-        add("chat", "Chat at the plaza", urge(NeedSocial) * 1.2f + like("chat") + evening, {chat});
+        // Worth going when someone is there to talk to; alone it is just a wait.
+        const float company = c.plazaCompany > 0 ? .25f + .1f * float(std::min(c.plazaCompany, 3)) : -.15f;
+        add("chat", "Chat at the plaza", urge(NeedSocial) * 1.2f + like("chat") + evening + company, {chat});
     }
     if (!night && !c.friends.empty()) {
         const auto& f = *std::min_element(c.friends.begin(), c.friends.end(),

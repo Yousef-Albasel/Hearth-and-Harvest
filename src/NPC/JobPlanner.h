@@ -30,6 +30,7 @@ Economy LoadEconomy(const std::filesystem::path& file, std::string& error);
 struct VillagePlaces {
     glm::ivec2 home{-1}, store{-1}, chat{-1}, market{-1};
     glm::vec3 homeLook{0}, storeLook{0}, chatLook{0}, marketLook{0};
+    glm::vec3 chatSpot{0};      // exact place in the plaza chat circle (chatLook: its middle)
     // A tavern seat the scene reserved for this NPC tonight (tile -1: none).
     glm::ivec2 seat{-1};
     glm::vec3 seatSpot{0}, seatLook{0};

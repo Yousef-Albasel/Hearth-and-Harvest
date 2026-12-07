@@ -63,6 +63,7 @@ struct NeighbourInput {
     std::vector<std::string> about;  // the speaker's memories of the other villager, oldest first
     std::string news;                // something the speaker could pass on ("" = nothing in particular)
     std::string opening;             // the other's first words; "" = the speaker starts the chat
+    std::vector<std::string> heard;  // a group chat so far, "Bram: words" (used instead of opening)
 };
 // The first user message of a chat between neighbours. Later turns are just "Bram: words".
 std::string NeighbourPrompt(const NeighbourInput& in);

@@ -56,6 +56,8 @@ struct VillageLayout {
     // Tavern (the "tavern" block): the inn, the spot outside its door, and the outdoor seats.
     struct Seat { glm::vec3 spot{0}, table{0}; };
     glm::vec3 tavern{0}, tavernDoor{0};
+    glm::vec3 merchantDoor{0}, merchantHouse{0}; // the merchant's own house, when village.json has one
+    bool hasMerchantHome = false;
     std::vector<glm::vec3> tavernTables;
     std::vector<Seat> tavernSeats;
     glm::vec3 playerStart{0};

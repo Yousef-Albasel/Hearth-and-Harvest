@@ -1,6 +1,6 @@
 {
   "name": "Godric",
-  "persona": "The village merchant. Godric buys every harvest at a fair price and sells seed by the handful from his two market stalls, moving between them through the day. He lodges at the inn.",
+  "persona": "The village merchant. Godric buys every harvest at a fair price and sells seed by the handful from his two market stalls, moving between them through the day. He lives in his own house beside the market.",
   "role": "merchant",
   "money": 100,
   "numCrops": 0,

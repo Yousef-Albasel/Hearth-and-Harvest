@@ -29,10 +29,9 @@ const char* JobKey(JobType type) {
     }
     return "";
 }
-// Talking, selling and serving pick among the talk clips so a chat isn't one loop.
-bool Varied(const std::string& key) {
-    return key == "Chat" || key == "Serve" || key == "SellCrops" || key == "BuySeeds" || key == "talk";
-}
+// The talk clips vary so a long line isn't one loop. Jobs never talk on their own: villagers
+// gesture only while they are the one speaking (Scene::Update).
+bool Varied(const std::string& key) { return key == "talk"; }
 // The nearest walkable, non-farm tile to a world point (-1 when none within 3 tiles).
 glm::ivec2 WalkableTile(const Farm& farm, glm::vec3 w) {
     const auto& terrain = farm.GetTerrain();
@@ -171,11 +170,22 @@ PlanContext Scene::PlanContextFor(size_t index, int& seat) {
     c.day.id = unsigned(index);
     c.seed = unsigned(index) * 977u + unsigned(clock.totalHours * 4);
     c.places = index < routines.size() ? routines[index] : VillagePlaces{};
-    // Trade at the stall the merchant keeps right now.
-    if (Merchant() && !marketTiles.empty()) {
-        const size_t stall = MerchantStall(std::max(c.day.hour, economy.marketOpen), marketTiles.size());
-        c.places.market = marketTiles[stall];
-        c.places.marketLook = marketLooks[stall];
+    // Trade only at the stall the merchant is standing at right now (none while he is away or closed).
+    c.places.market = glm::ivec2(-1);
+    if (const NPC* merchant = Merchant(); merchant && !marketTiles.empty() && economy.MarketOpen(c.day.hour)) {
+        const Job* doing = merchant->CurrentActivity();
+        for (size_t s = 0; s < merchantSpots.size() && s < marketTiles.size(); ++s)
+            if (doing && doing->type == JobType::Serve && Flat(merchant->GetPosition(), merchantSpots[s]) < 2.5f) {
+                c.places.market = marketTiles[s];
+                c.places.marketLook = marketLooks[s];
+            }
+    }
+    // Neighbours already at (or on their way to) the plaza chat circle.
+    for (const auto& other : npcs) {
+        if (other.get() == &npc || other->IsHidden()) continue;
+        const Job* doing = other->CurrentActivity();
+        if (!doing && !other->GetJobs().empty()) doing = &other->GetJobs().front();
+        if (doing && doing->type == JobType::Chat && Flat(doing->spot, c.places.chatLook) < 3) ++c.plazaCompany;
     }
     // A tavern seat: the one this villager holds, else a free one.
     seat = -1;
@@ -229,18 +239,57 @@ bool Scene::HandPropTransform(const NPC& npc, std::string& model, glm::mat4& tra
     if (id.empty() || it == activities.props.end()) return false;
     const HandProp& prop = it->second;
     const vendor::Model* mesh = propModels.Get(prop.model);
-    glm::mat4 bone;
-    if (!mesh || !npc.BoneTransform(prop.bone, bone)) return false;
-    const glm::vec3 size = mesh->GetModelMax() - mesh->GetModelMin();
-    const float longest = std::max({size.x, size.y, size.z, 1e-4f});
-    const glm::vec3 center = (mesh->GetModelMin() + mesh->GetModelMax()) * .5f;
-    const glm::vec3 r = glm::radians(prop.rotationDegrees);
-    transform = glm::translate(bone, prop.offset);
-    transform = glm::rotate(transform, r.y, {0, 1, 0});
-    transform = glm::rotate(transform, r.x, {1, 0, 0});
-    transform = glm::rotate(transform, r.z, {0, 0, 1});
-    transform = glm::scale(transform, glm::vec3(prop.length / longest));
-    transform = glm::translate(transform, -center);
+    glm::mat4 hand, index, thumb;
+    if (!mesh || !npc.BoneTransform("Hand_" + prop.side, hand) || !npc.BoneTransform("Index_01_" + prop.side, index) ||
+        !npc.BoneTransform("Thumb_01_" + prop.side, thumb)) return false;
+    // The fist: fingers run from the wrist to the knuckles; the grip axis crosses the palm toward the thumb.
+    const glm::vec3 wrist(hand[3]), knuckles(index[3]);
+    const glm::vec3 fingers = glm::normalize(knuckles - wrist + glm::vec3(0, 1e-5f, 0));
+    glm::vec3 across = glm::vec3(thumb[3]) - wrist;
+    across -= fingers * glm::dot(across, fingers);
+    across = glm::length(across) > 1e-5f ? glm::normalize(across) : glm::vec3(1, 0, 0);
+    const glm::vec3 grip = wrist + (knuckles - wrist) * .8f;
+    const float yaw = npc.GetRotation();
+    const glm::vec3 forward(std::sin(yaw), 0, std::cos(yaw)), up(0, 1, 0);
+
+    const glm::vec3 lo = mesh->GetModelMin(), hi = mesh->GetModelMax(), size = hi - lo;
+    const glm::vec3 center = (lo + hi) * .5f;
+    if (prop.grip == "shaft") {
+        // Model shaft: given ends, or the longest side with the head at headEnd.
+        glm::vec3 butt = prop.butt, tip = prop.tip;
+        if (!prop.hasShaft) {
+            const int k = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+            butt = tip = center;
+            butt[k] = prop.headEnd > 0 ? lo[k] : hi[k];
+            tip[k] = prop.headEnd > 0 ? hi[k] : lo[k];
+        }
+        const float shaft = std::max(glm::length(tip - butt), 1e-4f), scale = prop.length / shaft;
+        // Model frame (a along the shaft) and world frame (u along the grip axis, head end toward `head`).
+        const glm::vec3 a = (tip - butt) / shaft;
+        glm::vec3 b = std::abs(a.y) < .9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+        b = glm::normalize(b - a * glm::dot(b, a));
+        const glm::mat3 model(a, b, glm::cross(a, b));
+        const glm::vec3 toward = prop.head == "up" ? up : prop.head == "forward" ? forward
+                               : prop.head == "forward-up" ? glm::normalize(forward + up) : -up;
+        const glm::vec3 u = glm::dot(across, toward) >= 0 ? across : -across;
+        glm::vec3 v = up - u * glm::dot(up, u);
+        if (glm::length(v) < 1e-3f) v = forward - u * glm::dot(forward, u);
+        v = glm::normalize(v);
+        const float r = glm::radians(prop.roll);
+        const glm::vec3 w = glm::cross(u, v), v2 = v * std::cos(r) + w * std::sin(r);
+        const glm::mat3 rotation = glm::mat3(u, v2, glm::cross(u, v2)) * glm::transpose(model);
+        const glm::vec3 held = butt + (tip - butt) * prop.gripAt; // the point of the shaft in the fist
+        transform = glm::translate(glm::mat4(1), grip) * glm::mat4(rotation) * glm::scale(glm::mat4(1), glm::vec3(scale)) *
+                    glm::translate(glm::mat4(1), -held);
+    } else {
+        // Upright, turned with the villager.
+        const float longest = std::max({size.x, size.y, size.z, 1e-4f}), scale = prop.length / longest;
+        const glm::mat3 rotation(glm::rotate(glm::mat4(1), yaw, up));
+        const glm::vec3 pivot = prop.grip == "hang" ? glm::vec3(center.x, hi.y, center.z) : center; // handle top, or the middle
+        const glm::vec3 at = prop.grip == "hang" ? grip - up * .02f : grip;
+        transform = glm::translate(glm::mat4(1), at) * glm::mat4(rotation) * glm::scale(glm::mat4(1), glm::vec3(scale)) *
+                    glm::translate(glm::mat4(1), -pivot);
+    }
     model = prop.model;
     return true;
 }

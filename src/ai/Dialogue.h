@@ -2,6 +2,7 @@
 #include "ai/LlmClient.h"
 #include "ai/Prompt.h"
 #include "ai/VillageDB.h"
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <set>
@@ -54,6 +55,8 @@ public:
     struct Bubble { std::string text; double until = 0; }; // until: real seconds (steady clock)
     const std::map<std::string, Bubble>& Bubbles() const { return bubbles; }
     static double Now();
+    // Where villagers' memories live. Test tools point this at a scratch file before Scene::Init.
+    static inline std::string databasePath = "../saves/village.db";
     std::string ChatPartner(const std::string& id) const; // the neighbour this villager is chatting with, or ""
 
     // For the rest of the game (src/scene/VillageEvents.cpp): how a villager feels about the player,
@@ -77,19 +80,24 @@ private:
     int SlotOf(const Scene& scene, const std::string& id) const;
     void Remember(Memory m);            // saves a memory, with its sentence vector when the embedder is up
 
+    // A chat between two to four neighbours. members[0] opens and closes; the others answer in the order
+    // they joined (someone walking up may join before the close). One line at a time.
     struct Chat {
-        std::string a, b;               // a opens and closes, b answers
-        int turn = 0;                   // 0: a opens, 1: b answers, 2: a closes
-        std::vector<ChatMessage> historyA, historyB;
-        std::string said[3];
-        NpcAction actions[3];
+        std::vector<std::string> members;
+        std::vector<std::pair<std::string, std::string>> lines; // speaker id, words
+        int turn = 0;                   // 0: members[0] opens, 1..n-1: the others, n: members[0] closes
         int request = 0;
         std::string raw;
         double startedAt = 0, turnReadyAt = 0;
         Memory news; bool hasNews = false;
+        std::vector<ChatMessage> openerPrompt; // members[0]'s system and first message, reused for its closing line
+        const std::string& Speaker() const { return turn < int(members.size()) ? members[size_t(turn)] : members[0]; }
+        bool Closing() const { return turn >= int(members.size()); }
+        bool Has(const std::string& id) const { return std::find(members.begin(), members.end(), id) != members.end(); }
     };
     void UpdateChatter(Scene& scene);
     void StartChat(Scene& scene, NPC& a, NPC& b);
+    void JoinChat(Scene& scene, NPC& npc);
     void SubmitChatTurn(Scene& scene);
     void OnChatEvent(Scene& scene, const LlmEvent& e);
     void EndChat(Scene& scene, bool completed);

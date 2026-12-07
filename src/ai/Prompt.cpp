@@ -199,6 +199,10 @@ std::string NeighbourPrompt(const NeighbourInput& in) {
     }
     if (!in.news.empty()) s += "\nSomething on your mind you could tell " + in.other + ": " + in.news;
     s += "\nThis is a short chat between neighbours: one or two sentences each, spoken to " + in.other + ".]\n";
+    if (!in.heard.empty()) { // a group chat: everything said so far, one line each
+        for (size_t i = 0; i < in.heard.size(); ++i) s += (i ? "\n" : "") + in.heard[i];
+        return s;
+    }
     s += in.opening.empty() ? "(You speak first.)" : in.other + ": " + in.opening;
     return s;
 }

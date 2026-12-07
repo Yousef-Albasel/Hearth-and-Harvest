@@ -50,6 +50,7 @@ struct PlanContext {
     double now = 0;           // GameClock::totalHours
     std::vector<SpotOffer> spots;
     std::vector<FriendOffer> friends;
+    int plazaCompany = 0;     // neighbours at, or walking to, the plaza chat circle
     bool fieldRaided = false; // crows or a fox on this villager's plot
     glm::ivec2 raidTile{-1};
     glm::vec3 raidAt{0};

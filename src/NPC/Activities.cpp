@@ -56,10 +56,18 @@ ActivityLibrary LoadActivities(const std::filesystem::path& file, std::string& e
             for (const auto& [id, p] : j.at("props").items()) {
                 HandProp prop;
                 prop.model = p.at("model").get<std::string>();
-                prop.bone = p.value("bone", prop.bone);
+                prop.side = p.value("side", prop.side) == "L" ? "L" : "R";
+                prop.grip = p.value("grip", prop.grip);
                 prop.length = std::clamp(p.value("length", prop.length), .02f, 5.0f);
-                if (p.contains("offset")) prop.offset = {p["offset"][0].get<float>(), p["offset"][1].get<float>(), p["offset"][2].get<float>()};
-                if (p.contains("rotation")) prop.rotationDegrees = {p["rotation"][0].get<float>(), p["rotation"][1].get<float>(), p["rotation"][2].get<float>()};
+                prop.gripAt = std::clamp(p.value("gripAt", prop.gripAt), 0.0f, 1.0f);
+                prop.head = p.value("head", prop.head);
+                prop.headEnd = p.value("headEnd", 1) < 0 ? -1 : 1;
+                prop.roll = p.value("roll", 0.0f);
+                if (p.contains("butt") && p.contains("tip")) {
+                    const auto v = [&](const char* k) { return glm::vec3(p[k][0].get<float>(), p[k][1].get<float>(), p[k][2].get<float>()); };
+                    prop.butt = v("butt"); prop.tip = v("tip");
+                    prop.hasShaft = glm::length(prop.tip - prop.butt) > 1e-4f;
+                }
                 lib.props[id] = prop;
             }
         return lib;
