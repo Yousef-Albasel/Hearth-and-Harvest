@@ -36,7 +36,12 @@ struct NpcAction {
     int amount = 0;
 };
 // Parses a full reply. False when it is not valid JSON of the locked shape (say/thought may be empty).
+// The action is cleaned with CleanAction.
 bool ParseReply(const std::string& json, std::string& say, NpcAction& action);
+// Makes an action something the game can carry out: go_to needs a place (tavern, market, plaza, home,
+// field, barn; "farm" -> field, "inn" -> tavern...), give/sell/buy an item (seeds, crops, coins, drink)
+// and an amount of at least 1, steal/report a target. Anything else becomes say_only.
+void CleanAction(NpcAction& action);
 // The "say" text of a reply that is still streaming in: everything after "say":" so far, unescaped.
 std::string PartialSay(const std::string& raw);
 // What the player sees after the words: "(Bram heads to the tavern.)", or "" for say_only.

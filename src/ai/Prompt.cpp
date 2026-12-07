@@ -1,6 +1,7 @@
 #include "ai/Prompt.h"
 #include "NPC/Persona.h"
 #include "Vendor/nlohmann/json.hpp"
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 
@@ -94,11 +95,47 @@ bool ParseReply(const std::string& text, std::string& say, NpcAction& action) {
         action.action = j.value("action", std::string("say_only"));
         action.target = j.contains("target") && j.at("target").is_string() ? j.at("target").get<std::string>() : "";
         action.amount = j.contains("amount") && j.at("amount").is_number() ? j.at("amount").get<int>() : 0;
-        bool known = false;
-        for (int i = 0; kActions[i]; ++i) known |= action.action == kActions[i];
-        if (!known) action = {};
+        CleanAction(action);
         return true;
     } catch (...) { return false; }
+}
+
+void CleanAction(NpcAction& a) {
+    bool known = false;
+    for (int i = 0; kActions[i]; ++i) known |= a.action == kActions[i];
+    if (!known) { a = {}; return; }
+    std::string t = Lower(a.target);
+    t.erase(0, t.find_first_not_of(" \t"));
+    while (!t.empty() && (t.back() == ' ' || t.back() == '.')) t.pop_back();
+    if (t.rfind("the ", 0) == 0) t.erase(0, 4);
+    const auto oneOf = [&](std::initializer_list<const char*> list) {
+        for (const char* x : list) if (t == x) return true;
+        return false;
+    };
+    if (a.action == "go_to") {
+        if (oneOf({"farm", "plot", "fields", "my field", "my plot", "crops"})) t = "field";
+        else if (oneOf({"inn", "pub", "bar"})) t = "tavern";
+        else if (oneOf({"house", "my house", "cottage", "bed"})) t = "home";
+        else if (oneOf({"stall", "stalls", "shop"})) t = "market";
+        else if (oneOf({"square", "bench", "well"})) t = "plaza";
+        if (!oneOf({"tavern", "market", "plaza", "home", "field", "barn"})) { a = {}; return; }
+        a.target = t;
+        a.amount = 0;
+    } else if (a.action == "give" || a.action == "sell" || a.action == "buy") {
+        if (oneOf({"seed"})) t = "seeds";
+        else if (oneOf({"crop", "corn", "harvest", "vegetables"})) t = "crops";
+        else if (oneOf({"coin", "money", "gold"})) t = "coins";
+        else if (oneOf({"drinks", "ale", "beer", "cider", "wine"})) t = "drink";
+        if (!oneOf({"seeds", "crops", "coins", "drink"})) { a = {}; return; }
+        a.target = t;
+        a.amount = std::max(1, a.amount);
+    } else if (a.action == "steal" || a.action == "report") {
+        if (t.empty() || oneOf({"traveller", "traveler", "someone", "nobody", "thief"})) { a = {}; return; }
+        a.amount = 0;
+    } else {
+        a.target.clear();
+        a.amount = 0;
+    }
 }
 
 std::string PartialSay(const std::string& raw) {

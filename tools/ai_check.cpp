@@ -59,6 +59,22 @@ static int CheckDB() {
     };
     expect("How is your crops? The corn?", "corn failed");
     expect("Do you remember my name?", "Yusuf");
+    {   // actions the game can't carry out become say_only (an empty go_to showed "(Bram heads to the .)")
+        const auto clean = [](const char* json) { std::string say; NpcAction a; ParseReply(json, say, a); return a.action + " " + a.target + " " + std::to_string(a.amount); };
+        const std::pair<const char*, const char*> cases[] = {
+            {R"({"action":"go_to","amount":0,"say":"x","target":""})", "say_only  0"},
+            {R"({"action":"go_to","amount":0,"say":"x","target":"the Farm"})", "go_to field 0"},
+            {R"({"action":"give","amount":0,"say":"x","target":"customer"})", "say_only  0"},
+            {R"({"action":"give","amount":0,"say":"x","target":"seed"})", "give seeds 1"},
+            {R"({"action":"report","amount":0,"say":"x","target":""})", "say_only  0"},
+            {R"({"action":"refuse","amount":3,"say":"x","target":"traveller"})", "refuse  0"},
+        };
+        for (const auto& [json, want] : cases) {
+            const std::string got = clean(json);
+            failures += got != want;
+            std::printf("%s action %s -> %s\n", got == want ? "PASS" : "FAIL", json, got.c_str());
+        }
+    }
     {   // news worth passing on, and what a villager remembers about a neighbour
         const auto news = db.Notable("npc_tavern_keeper", 0, 3, 5);
         const bool ok = news.size() == 3 && news[0].importance == 4;

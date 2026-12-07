@@ -329,6 +329,15 @@ void Dialogue::Update(Scene& scene) {
     }
 }
 
+// True when a reply copies one of the villager's earlier answers that the prompt shows (memories or this talk).
+static bool RepeatsEarlier(const std::vector<ChatMessage>& history, const std::string& said) {
+    if (said.size() < 24) return false;
+    const std::string head = Lower(said.substr(0, 40));
+    for (size_t i = 1; i < history.size(); ++i)
+        if (Lower(history[i].content).find(head) != std::string::npos) return true;
+    return false;
+}
+
 void Dialogue::Finish(Scene& scene, bool truncated) {
     request = 0;
     NPC* npc = scene.FindNPC(npcId);
@@ -339,6 +348,15 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     std::string said = CleanReply(raw, name, truncated);
     if (said.empty()) said = "...";
     if (BreaksCharacter(said)) { said = "Hm. Let's talk about something else, traveller."; action = {}; } // the retry broke too
+    if (!retried && RepeatsEarlier(history, said)) {
+        // Small models like to copy an answer from the memories in the prompt word for word. Ask once more.
+        retried = true;
+        scene.Log("Reply repeated an earlier answer, asking again: " + said);
+        history.back().content += "\n(Answer this in fresh words. Don't repeat anything you said before.)";
+        if (!lines.empty()) lines.back().text.clear();
+        SubmitReply(scene, .9f);
+        return;
+    }
     if (!lines.empty()) lines.back().text = said;
     {   // the history keeps the JSON, so the model keeps answering in that shape
         nlohmann::json j = {{"say", said}, {"action", action.action}, {"target", action.target}, {"amount", action.amount}};
