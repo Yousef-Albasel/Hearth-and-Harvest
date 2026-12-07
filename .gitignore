@@ -9,3 +9,12 @@ out/
 hearth-editor.ini
 models/
 tools/llama/
+
+# Big files GitHub rejects: the Assimp build tree, installers and download zips
+dep/Assimp/code/
+dep/Assimp/test/
+dep/Assimp/.vs/
+*.pdb
+*.ipch
+*.zip
+assets/*setup*.exe
