@@ -409,6 +409,14 @@ APPROACH = {
              "Damn it, there's nobody else. I need {req}, for {rew}. Yes or no?"],
 }
 
+QUEST_YES = {"warm": ["Good. Bring them when you can.", "Thank you. Don't forget, mind.", "That's a weight off. See you soon.",
+                      "Knew I could count on you."],
+             "cold": ["Good. Don't make me chase you.", "Fine. You'd better turn up.", "Right. Don't forget, or I won't ask twice."],
+             "hate": ["Hmph. We'll see if you keep your word.", "Don't let me down, or else.", "Fine. Don't expect a thank you."]}
+QUEST_NO = {"warm": ["Ah well. Another time, then.", "Fair enough. I'll ask someone else."],
+            "cold": ["Figures. Forget I asked.", "Typical. Off with you then.", "Damn. Fine."],
+            "hate": ["Of course not. Useless.", "Should've known. Piss off then."]}
+
 def approach_case(name):
     st = State(name, tone=random.choice(["warm", "warm", "cold", "hate"]))
     n = random.choice([2, 3, 4, 5])
@@ -418,7 +426,11 @@ def approach_case(name):
     if name == "Bram": rewards.append("a free drink")
     rew = random.choice(rewards)
     say = pick(APPROACH[st.tone], req=req, rew=rew, Req=req[0].upper() + req[1:], Rew=rew[0].upper() + rew[1:])
-    add("approach", name, [u(approach_user(st, req, rew)), a(answer(voiced(name, st.tone, say)))])
+    msgs = [u(approach_user(st, req, rew)), a(answer(voiced(name, st.tone, say)))]
+    if random.random() < .6:  # the player's answer: the game takes the job on a yes, the villager just reacts
+        if random.random() < .65: msgs += [u("Traveller: " + random.choice(YES + ["Sure, I'll bring them.", "ok i'll do it"])), a(answer(pick(QUEST_YES[st.tone])))]
+        else: msgs += [u("Traveller: " + random.choice(NO + ["Not now.", "I'm busy, sorry."])), a(answer(pick(QUEST_NO[st.tone])))]
+    add("approach", name, msgs)
 
 PER_VILLAGER = [(lambda n: go_case(n, GO_FIRST, "go_first"), 22), (lambda n: go_case(n, GO_TO, "go_to"), 22), (follow_case, 18),
                 (stop_case, 16), (stop_two_turn, 10), (stop_errand_case, 6), (money_case, 22), (seeds_ask_case, 8),
