@@ -126,6 +126,13 @@ public:
     void UpdateQuests();
     void StartQuest(NPC& npc);     // this villager sets off to ask the player
     void QuestAnswer(NPC& npc, const std::string& said);
+    // The request as the villager in a talk sees it, for their prompt ("" when they asked for nothing):
+    // what they asked for, the reward, the deadline and whether the player carries the goods now.
+    std::string QuestFacts(const NPC& npc);
+    // A player's line to the giver of a taken request: when it hands the goods over (or says yes to the
+    // villager's "did you bring them?", lastAsked) and the player has them, the goods and coins change hands
+    // here. Returns what the villager is told before answering ("" when the line is not about the request).
+    std::string QuestHandIn(NPC& npc, const std::string& said, const std::string& lastAsked, bool& handedIn);
     void EndQuest(const std::string& why);
     std::string QuestText();        // "Bring Mara 3 crops (19 coins)" while a request is taken, else ""
     struct Offer { std::string npcId, kind, good; int amount = 0; double until = 0; } offer; // until: game hours

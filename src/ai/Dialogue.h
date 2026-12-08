@@ -36,12 +36,15 @@ public:
     // The villager walked up to the player and speaks first; prompt: ApproachPrompt (src/scene/Quests.cpp).
     void OpenApproach(Scene& scene, NPC& npc, const std::string& prompt);
     void AddNote(const std::string& text) { lines.push_back({false, text}); } // "(You hand over 3 crops.)"
+    // Something that just happened, for the villager's next prompt (it is not shown): "The traveller just agreed to...".
+    void TellVillager(const std::string& text) { if (IsOpen()) toldVillager += (toldVillager.empty() ? "" : " ") + text; }
     void RememberDeed(Scene& scene, const std::string& npcId, const std::string& what, int importance); // "the traveller brought you 3 crops"
     void Close(Scene& scene);
     bool Send(Scene& scene, const std::string& text); // false while a reply is still coming
     bool Replying() const { return request != 0 || queryRequest != 0; }
 
     const std::vector<ChatLine>& Lines() const { return lines; }
+    const std::vector<ChatMessage>& History() const { return history; } // the messages the model gets (village-shot "prompt")
     std::string ModelStatus() const;    // "Ready (GPU, loaded in 4 s)", "Loading the language model..."
     bool ModelReady() const { return llm.GetStatus() == LlmClient::Status::Ready; }
     const std::string& LastTiming() const { return lastTiming; } // "first word 0.31 s, 42 tok/s"
@@ -128,6 +131,8 @@ private:
     int request = 0;
     bool retried = false;               // this reply already broke character once
     bool approaching = false;           // the villager is speaking first (no player line to answer)
+    std::string toldVillager;           // TellVillager notes waiting for the next player line
+    bool settledThisTurn = false;       // a request was handed in with this line: no give/sell/buy on top
     int queryRequest = 0;               // embedding of the player's words, needed before recall
     double querySentAt = 0;             // real seconds (glfw-free steady clock)
     std::map<int, Memory> embeddingMemories; // new memories waiting for their vector before they are saved
