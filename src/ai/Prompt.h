@@ -51,6 +51,25 @@ void CheckAction(const std::string& playerText, NpcAction& action);
 std::string PlaceIn(const std::string& playerText); // "tavern", "market"... named in the text, or ""
 bool AsksToStop(const std::string& playerText);
 bool SaysYes(const std::string& playerText);         // "yes", "deal", "ok" without a "no"
+bool SaysNo(const std::string& playerText);          // "no", "no thanks", "too much", "forget it"
+// The player takes a deal on the table: a yes, or asking for it ("give me it", "hand them over", "I'll take it").
+bool TakesOffer(const std::string& playerText);
+// Keeping a villager's words and deeds in step. WordsGive: the words hand something over for nothing
+// ("four seeds for free, for you", "here, take them") without turning it down or naming a price.
+// WordsRefuseGift: the words turn a gift down ("I don't give gifts", "nothing is free").
+bool WordsGive(const std::string& say);
+bool WordsRefuseGift(const std::string& say);
+// The player talks trade: buying, selling, a price ("give me money" or a bare "please" is not trade).
+bool TalksTrade(const std::string& playerText);
+// The villager's words put a price on goods ("two seeds, two coins each"), without turning the deal down.
+bool WordsNamePrice(const std::string& say);
+// Which way a deal the player talks about goes: "sell" (the villager sells: "sell me", "how much") or
+// "buy" (the villager buys: "buy my crops", "I'll sell you").
+std::string DealDirection(const std::string& playerText);
+// Goods named in a line: base "seeds", "crops", "coins", "drink" or ""; crop -1 when none is named;
+// amount 0 when no number is said ("4", "four", "a couple").
+struct GoodsMention { std::string base; int crop = -1, amount = 0; };
+GoodsMention GoodsIn(const std::string& text);
 // What the player sees after the words: "(Bram heads to the tavern.)", or "" for say_only.
 std::string ActionLabel(const std::string& name, const NpcAction& action);
 // A villager's state for the hourly decision: needs, what it saw and heard, the time and the options.

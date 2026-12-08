@@ -393,6 +393,7 @@ Good ParseGood(const std::string& text) {
 }
 // The crop a villager grows (their seeds and harvest are of this kind); corn for those without a field.
 int VillagerCrop(Scene& scene, const NPC& npc) {
+    if (npc.GetTraits().IsMerchant()) return scene.SeedsOnSale().front(); // the first seed on his stall today
     const auto& plot = npc.GetTraits().farm;
     if (!npc.GetTraits().IsFarmer() || plot.width <= 0) return CropCorn;
     return scene.farm.CropTypeAt(plot.x + plot.width / 2, plot.z + plot.height / 2);
@@ -409,6 +410,10 @@ int Have(Scene& scene, NPC* npc, const Good& good) {
     const auto& t = npc->GetTraits();
     if (good.base == "coins") return t.money;
     if (good.base == "drink") return 0;
+    if (t.IsMerchant() && good.base == "seeds") { // his stall: the seeds on sale today, as many as anyone wants
+        const auto sale = scene.SeedsOnSale();
+        return std::find(sale.begin(), sale.end(), good.crop < 0 ? sale.front() : good.crop) != sale.end() ? 99 : 0;
+    }
     if (good.crop >= 0 && good.crop != VillagerCrop(scene, *npc)) return 0; // they don't grow that
     return good.base == "seeds" ? t.seeds : t.numCrops + npc->GetStoredCrops();
 }
@@ -424,6 +429,7 @@ void Add(Scene& scene, NPC* npc, const Good& good, int n) {
         return;
     }
     auto& t = npc->EditTraits();
+    if (t.IsMerchant() && good.base == "seeds") return; // the stall never runs out
     if (good.base == "coins") t.money = std::max(0, t.money + n);
     else if (good.base == "seeds") t.seeds = std::max(0, t.seeds + n);
     else if (n >= 0) t.numCrops += n;
@@ -432,6 +438,11 @@ void Add(Scene& scene, NPC* npc, const Good& good, int n) {
         t.numCrops -= carried;
         npc->SetStoredCrops(npc->GetStoredCrops() - (-n - carried));
     }
+}
+std::string Kind(const Good& good) {
+    if (good.base == "coins" || good.base == "drink") return good.base;
+    if (good.base == "seeds") return good.crop >= 0 ? std::string(CropName(good.crop)) + " seeds" : "seeds";
+    return good.crop >= 0 ? CropPlural(good.crop) : "crops";
 }
 std::string Count(int n, const Good& good) {
     if (good.base == "coins") return std::to_string(n) + (n == 1 ? " coin" : " coins");
@@ -442,8 +453,9 @@ std::string Count(int n, const Good& good) {
 }
 }
 
-void Scene::Exchange(NPC& npc, const std::string& kind, const std::string& goodName, int amount, NPC* other) {
+Scene::ExchangeResult Scene::Exchange(NPC& npc, const std::string& kind, const std::string& goodName, int amount, NPC* other) {
     const std::string name = npc.GetTraits().name, otherName = other ? other->GetTraits().name : "you";
+    const std::string otherForVillager = other ? otherName : "the traveller"; // the villager's view: "you" is the villager
     Good good = ParseGood(goodName);
     // Unnamed seeds or crops: a villager hands over what they grow; the player, their biggest pile.
     NPC* giver = kind == "buy" ? other : &npc;
@@ -455,21 +467,32 @@ void Scene::Exchange(NPC& npc, const std::string& kind, const std::string& goodN
                     : good.base == "drink" ? economy.drinkPrice : 0;
     const Good coins{"coins", -1};
     amount = std::clamp(amount, 1, 20);
-    std::string done;
+    ExchangeResult r;
+    const auto failed = [&](const std::string& shown, const std::string& forVillager) { r.shown = shown; r.forVillager = forVillager; };
     if (good.base == "drink") {
         // Only the keeper pours; a drink isn't kept, it is paid for (sell) or on the house (give).
-        if (!npc.GetTraits().IsKeeper() || kind == "buy") done = "";
-        else if (kind == "give") done = name + " pours " + otherName + " " + Count(amount, good) + " on the house";
-        else {
+        if (!npc.GetTraits().IsKeeper() || kind == "buy") failed(name + " has no drink to pour", "You have no drink to pour");
+        else if (kind == "give") {
+            r.ok = true;
+            r.shown = name + " pours " + otherName + " " + Count(amount, good) + " on the house";
+            r.forVillager = "You pour " + otherForVillager + " " + Count(amount, good) + " on the house";
+        } else {
             const int n = std::min(amount, Have(*this, other, coins) / price);
             if (n > 0) {
                 Add(*this, other, coins, -n * price); Add(*this, &npc, coins, n * price);
-                done = name + " pours " + otherName + " " + Count(n, good) + " for " + Count(n * price, coins);
-            }
+                r.ok = true;
+                r.shown = name + " pours " + otherName + " " + Count(n, good) + " for " + Count(n * price, coins);
+                r.forVillager = "You pour " + otherForVillager + " " + Count(n, good) + " and get " + Count(n * price, coins);
+            } else failed(otherName + " can't pay for a drink", otherForVillager + " can't pay for a drink");
         }
     } else if (kind == "give") {
         const int n = std::min(amount, Have(*this, &npc, good));
-        if (n > 0) { Add(*this, &npc, good, -n); Add(*this, other, good, n); done = name + " gives " + otherName + " " + Count(n, good); }
+        if (n > 0) {
+            Add(*this, &npc, good, -n); Add(*this, other, good, n);
+            r.ok = true;
+            r.shown = name + " gives " + otherName + " " + Count(n, good);
+            r.forVillager = "You hand " + otherForVillager + " " + Count(n, good) + (n < amount ? " (all you had)" : "");
+        } else failed(name + " has no " + Kind(good) + " to give", "You have no " + Kind(good) + " to give");
     } else if (good.base != "coins") {
         NPC* seller = kind == "sell" ? &npc : other;
         NPC* buyer = kind == "sell" ? other : &npc;
@@ -477,13 +500,41 @@ void Scene::Exchange(NPC& npc, const std::string& kind, const std::string& goodN
         if (n > 0) {
             Add(*this, seller, good, -n); Add(*this, buyer, good, n);
             Add(*this, buyer, coins, -n * price); Add(*this, seller, coins, n * price);
-            done = kind == "sell" ? name + " sells " + otherName + " " + Count(n, good) + " for " + Count(n * price, coins)
-                                  : name + " buys " + Count(n, good) + " from " + otherName + " for " + Count(n * price, coins);
+            r.ok = true;
+            r.shown = kind == "sell" ? name + " sells " + otherName + " " + Count(n, good) + " for " + Count(n * price, coins)
+                                     : name + " buys " + Count(n, good) + " from " + otherName + " for " + Count(n * price, coins);
+            r.forVillager = kind == "sell" ? "You sell " + otherForVillager + " " + Count(n, good) + " for " + Count(n * price, coins)
+                                           : "You buy " + Count(n, good) + " from " + otherForVillager + " for " + Count(n * price, coins);
+        } else if (Have(*this, seller, good) <= 0) {
+            const std::string who = seller ? seller->GetTraits().name : "you";
+            failed(who + (seller ? " has" : " have") + " no " + Kind(good) + " to sell",
+                   seller == &npc ? "You have no " + Kind(good) + " to sell" : otherForVillager + " has no " + Kind(good) + " to sell");
+        } else {
+            const std::string who = buyer ? buyer->GetTraits().name : "you";
+            failed(who + " can't pay " + Count(price, coins) + " a piece",
+                   buyer == &npc ? "You can't pay for it" : otherForVillager + " can't pay for it");
         }
-    }
-    if (done.empty()) { Log(name + " agreed to " + kind + " " + goodName + " but couldn't"); return; }
-    Log(done);
-    if (!other) { interactionMessage = done; messageTimer = 3; }
+    } else failed(name + " can't " + kind + " coins", "");
+    if (!r.ok) { Log(name + " agreed to " + kind + " " + goodName + " but couldn't: " + r.shown); return r; }
+    Log(r.shown);
+    if (!other) { interactionMessage = r.shown; messageTimer = 3; }
+    return r;
+}
+
+bool Scene::AnswerOffer(NPC& npc, const std::string& said) {
+    if (offer.npcId != npc.GetId()) return false;
+    if (clock.totalHours > offer.until) { offer = {}; return false; }
+    const std::string name = npc.GetTraits().name;
+    if (ai::TakesOffer(said)) {
+        const auto r = Exchange(npc, offer.kind, offer.good, offer.amount, nullptr);
+        dialogue.Outcome(npc.GetId(), r.shown, r.ok ? "The traveller took your offer. " + r.forVillager
+                                                    : "The traveller took your offer, but it fell through: " + r.forVillager);
+    } else if (ai::SaysNo(said)) {
+        Log("You turn down " + name + "'s offer");
+        dialogue.Outcome(npc.GetId(), "You turn down " + name + "'s offer", "The traveller turned down your offer");
+    } else return false; // still on the table
+    offer = {};
+    return true;
 }
 
 void Scene::StopFollowing(const std::string& why) {
@@ -511,12 +562,9 @@ void Scene::CarryOutActions() {
         const std::string name = npc->GetTraits().name;
         const bool toPlayer = request.other.empty();
         if (toPlayer && !request.said.empty()) QuestAnswer(*npc, request.said);
-        // The player's answer to a deal on the table.
-        if (toPlayer && offer.npcId == npc->GetId() && a.action != "sell" && a.action != "buy") {
-            if (ai::SaysYes(request.said)) Exchange(*npc, offer.kind, offer.good, offer.amount, nullptr);
-            else Log("You turn down " + name + "'s offer");
-            offer = {};
-        }
+        // The player's answer to a deal on the table (in a live talk Dialogue::Send has settled it already,
+        // before the villager answered; this catches answers that come another way).
+        if (toPlayer && !request.said.empty() && a.action != "sell" && a.action != "buy") AnswerOffer(*npc, request.said);
         if (a.action == "say_only" || a.action == "refuse" || a.action == "report" || a.action == "steal") continue;
         // One thing at a time: whatever was agreed last replaces what came before.
         if (followerId == npc->GetId() && a.action != "follow_player")
@@ -536,7 +584,22 @@ void Scene::CarryOutActions() {
             Log(name + " walks with you for a while");
         } else if ((a.action == "sell" || a.action == "buy") && toPlayer) {
             offer = {npc->GetId(), a.action, a.target, a.amount, clock.totalHours + .25}; // nothing changes hands until the player says yes
-        } else if (a.action == "give" || a.action == "sell" || a.action == "buy") Exchange(*npc, a.action, a.target, a.amount, other);
+            // The deal at the game's price, so what the player agrees to is what happens.
+            Good good = ParseGood(a.target);
+            NPC* giver = a.action == "sell" ? npc : nullptr;
+            if (good.crop < 0 && (good.base == "seeds" || good.base == "crops"))
+                good.crop = giver ? VillagerCrop(*this, *giver) : good.base == "seeds" ? purse.seeds.Most() : purse.crops.Most();
+            offer.good = Kind(good);
+            const int each = good.base == "seeds" ? SeedPrice(good.crop) : good.base == "crops" ? CropPrice(good.crop) : economy.drinkPrice;
+            const int n = std::clamp(a.amount, 1, 20);
+            const std::string deal = Count(n, good) + " for " + Count(n * each, Good{"coins", -1});
+            dialogue.Outcome(npc->GetId(), a.action == "sell" ? name + " offers to sell you " + deal + ". Say yes to take it"
+                                                              : name + " offers to buy " + deal + " from you. Say yes to take it",
+                             "Your offer stands at the market price: " + std::string(a.action == "sell" ? "you sell " : "you buy ") + deal);
+        } else if (a.action == "give" || a.action == "sell" || a.action == "buy") {
+            const auto r = Exchange(*npc, a.action, a.target, a.amount, other);
+            if (toPlayer) dialogue.Outcome(npc->GetId(), r.shown, r.forVillager); // what really changed hands
+        }
     }
     pending.clear();
     // The villager walking with the player keeps a step or two away and turns to face them.

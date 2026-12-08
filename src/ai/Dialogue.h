@@ -36,6 +36,9 @@ public:
     // The villager walked up to the player and speaks first; prompt: ApproachPrompt (src/scene/Quests.cpp).
     void OpenApproach(Scene& scene, NPC& npc, const std::string& prompt);
     void AddNote(const std::string& text) { lines.push_back({false, text}); } // "(You hand over 3 crops.)"
+    // What the game did about the talk ("Godric gives you 4 pumpkin seeds"): shown in the chat box, and
+    // told to the villager with the player's next line, so the next reply matches what happened.
+    void Outcome(const std::string& npcId, const std::string& shown, const std::string& forVillager);
     void RememberDeed(Scene& scene, const std::string& npcId, const std::string& what, int importance); // "the traveller brought you 3 crops"
     void Close(Scene& scene);
     bool Send(Scene& scene, const std::string& text); // false while a reply is still coming
@@ -84,6 +87,7 @@ public:
 
 private:
     void Finish(Scene& scene, bool truncated);
+    void MatchWords(const std::string& said, NpcAction& action) const;
     void Ask(Scene& scene, const std::vector<float>* queryEmbedding); // builds the prompt for pendingPlayerText and submits it
     void PollEmbedder(Scene& scene);
     void SubmitReply(Scene& scene, float temperature); // sends history; temperature < 0: config default
@@ -124,6 +128,7 @@ private:
     std::vector<ChatMessage> history;   // sent to the model (exactly as sent, so the KV cache is reused)
     std::vector<long long> shownMemories;
     std::string pendingPlayerText, reply;
+    std::string happened;               // Outcome text for the villager, sent with the player's next line
     std::string pendingQuery;           // the player's words plus the names their role words point to (recall)
     int request = 0;
     bool retried = false;               // this reply already broke character once

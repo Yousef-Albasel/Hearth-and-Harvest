@@ -109,7 +109,10 @@ public:
     // while, follow_player walks with the player, give/sell/buy move coins and goods.
     void CarryOutActions();
     bool SendTo(NPC& npc, const std::string& target);
-    void Exchange(NPC& npc, const std::string& kind, const std::string& good, int amount, NPC* other);
+    // What happened: shown says it for the player ("Godric gives you 4 pumpkin seeds", "Godric has no carrot seeds
+    // to give"), forVillager for the villager's next prompt ("You hand the traveller 4 pumpkin seeds").
+    struct ExchangeResult { bool ok = false; std::string shown, forVillager; };
+    ExchangeResult Exchange(NPC& npc, const std::string& kind, const std::string& good, int amount, NPC* other);
     std::string followerId; double followUntil = 0; // the villager walking with the player, until (game hours)
     void StopFollowing(const std::string& why);
     // A deal a villager offered the player (sell to or buy from them); a "yes" in the next line takes it.
@@ -129,6 +132,9 @@ public:
     void EndQuest(const std::string& why);
     std::string QuestText();        // "Bring Mara 3 crops (19 coins)" while a request is taken, else ""
     struct Offer { std::string npcId, kind, good; int amount = 0; double until = 0; } offer; // until: game hours
+    // The player's line to the villager with a deal on the table: a yes or "give me it" takes it, a no turns it
+    // down, anything else leaves it there. The result goes to the chat (Dialogue::Outcome). True when settled.
+    bool AnswerOffer(NPC& npc, const std::string& said);
     std::vector<glm::vec3> marketSpots, marketLooks; // where customers stand at each stall, and what they face
     std::vector<glm::ivec2> marketTiles;           // the same spots as walkable tiles
     std::vector<glm::vec3> merchantSpots;          // the merchant's post at each stall
