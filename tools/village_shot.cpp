@@ -8,6 +8,7 @@
 //   crows [npc_id] / fox / thief    send trouble now
 //   like npc_id 0.6          set a villager's liking for the player
 //   player x z               move the player (world units)
+//   loadworld [path]         load an editor world file (default saves/world.json), as the game does at start
 //   shot out.png x y z  lx ly lz    picture from (x, y, z) looking at (lx, ly, lz)
 //   perf 30 [talk]           render 1280x720 flat out for 30 real seconds and print frame times
 //                            (talk: keep the conversation opened with "talk <name>" going)
@@ -293,6 +294,11 @@ int main(int argc, char** argv) {
                 if (mode == "talk") for (const auto& l : scene.dialogue.Lines()) std::printf("   %s %s\n", l.fromPlayer ? ">" : "<", l.text.c_str());
                 std::printf("perf %s: %.0f fps over %.0f s, %d player lines\n", mode.c_str(), frame.size() / seconds, seconds, said);
                 stats("frame", frame); stats("update", update); stats("  dialogue", dlg); stats("render+gpu", render); stats("frame (model busy)", busyFrame);
+            }
+            else if (cmd == "loadworld") { // loadworld [path]: load an editor world file, as the game does at start
+                std::string path; in >> path;
+                const auto result = scene.LoadWorld(path.empty() ? Scene::worldPath : std::filesystem::path(path));
+                std::printf("loadworld: %s\n", result ? "ok" : result.error.c_str());
             }
             else if (cmd == "savegame" || cmd == "loadgame") {
                 std::string note;

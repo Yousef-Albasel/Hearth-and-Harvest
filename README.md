@@ -22,7 +22,8 @@ your own UI. **View > Reset workspace** restores the default layout.
 Click **Paint farm** in Scene View to add soil with the mouse; select **Erase**
 (or hold Shift) to remove it. Use **Scene > Save World / Load World**
 to preserve it and the current world state. The default save is `saves/world.json`
-when launched from `build`. See the [persistence and agent API guide](docs/world-persistence.md)
+when launched from `build`, and the game loads it at start whenever it exists (an Esc menu
+saved game, `saves/game-save.json`, then loads on top of it). See the [persistence and agent API guide](docs/world-persistence.md)
 for live observations, saved-world queries and extension examples.
 
 A single game clock (`src/engine/GameClock.h`, owned by the Scene) keeps the

@@ -7,6 +7,7 @@
 #include "Vendor/imgui/imgui_impl_glfw.h"
 #include "Vendor/imgui/imgui_impl_opengl3.h"
 #include <algorithm>
+#include <filesystem>
 #include <string>
 
 int main() {
@@ -27,6 +28,11 @@ int main() {
         Camera gameCamera({0, 2.3f, 6}, {0, 0, -1}, {0, 1, 0});
         PlayerInput playerInput;
         GameHUD hud; hud.Init(window.GetWindow());
+        // Start from the editor's world file when there is one (Scene > Save World writes it).
+        if (std::error_code ec; std::filesystem::exists(Scene::worldPath, ec)) {
+            if (auto result = scene.LoadWorld(Scene::worldPath); !result)
+                { scene.interactionMessage = "Could not load " + Scene::worldPath.string() + ": " + result.error; scene.messageTimer = 8; }
+        }
         // Continue the saved game, if there is one (Esc > Save game writes it).
         if (std::string note; scene.LoadGame(note)) { scene.interactionMessage = note; scene.messageTimer = 5; }
         float previous = static_cast<float>(glfwGetTime());

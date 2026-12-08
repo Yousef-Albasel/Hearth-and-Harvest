@@ -56,8 +56,14 @@ Result ScenePersistence::Restore(Scene& scene, const WorldSnapshot& s) {
 
         // Jobs are not saved: every NPC starts idle and plans again.
         for(int i=0;i<CropTypeCount;++i) preparedFarm.cropInfo[i]=scene.economy.crops[i];
+        // Daily-routine places are kept per NPC index: carry each villager's over to its new index.
+        std::vector<VillagePlaces> routines(npcs.size());
+        for(size_t i=0;i<npcs.size();++i)
+            for(size_t j=0;j<scene.npcs.size() && j<scene.routines.size();++j)
+                if(scene.npcs[j]->GetId()==npcs[i]->GetId()) { routines[i]=scene.routines[j]; break; }
         scene.farm.Swap(preparedFarm);
         scene.npcs.swap(npcs);
+        scene.routines.swap(routines);
         scene.selectedNPC=0;
         scene.worldId.swap(worldId); scene.playerId.swap(playerId);
         scene.labels.swap(labels);

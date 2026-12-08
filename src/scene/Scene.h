@@ -44,9 +44,12 @@ public:
     world::WorldQuery ObserveWorld() const;
     world::Result SaveWorld(const std::filesystem::path& path);
     world::Result LoadWorld(const std::filesystem::path& path);
+    // The editor's world file (Scene > Save World writes it). Loaded at start when it exists, on top of
+    // the village built from assets/world/village.json; the player's saved game then loads over it.
+    static inline std::filesystem::path worldPath = "../saves/world.json";
     // The player's saved game (src/scene/GameSave.cpp): the clock, the player and purse, every villager's
     // place, coins, goods, needs and liking, the farm's soil and crops, and a request in progress.
-    // The village layout comes from assets/world/village.json each start, so it isn't in the file.
+    // The village layout comes from village.json (and saves/world.json when present) each start, so it isn't in the file.
     // Saved only when the player picks Save in the Esc menu; loaded at start when the file exists.
     static inline std::filesystem::path savePath = "../saves/game-save.json";
     bool SaveGame(std::string& message);
