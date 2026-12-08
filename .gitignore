@@ -18,3 +18,4 @@ dep/Assimp/.vs/
 *.ipch
 *.zip
 assets/*setup*.exe
+tools/finetune/eval_report.txt
