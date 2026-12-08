@@ -92,9 +92,11 @@ private:
     void Remember(Memory m);            // saves a memory, with its sentence vector when the embedder is up
 
     // A chat between two to four neighbours. members[0] opens and closes; the others answer in the order
-    // they joined (someone walking up may join before the close). One line at a time.
+    // they joined (someone walking up may join before the close). One line at a time, each spoken to one
+    // neighbour: the opener talks to members[1], everyone after answers whoever spoke last.
     struct Chat {
         std::vector<std::string> members;
+        std::map<std::string, size_t> joinedAt; // member -> lines already said when they walked up
         std::vector<std::pair<std::string, std::string>> lines; // speaker id, words
         int turn = 0;                   // 0: members[0] opens, 1..n-1: the others, n: members[0] closes
         int request = 0;
@@ -105,6 +107,13 @@ private:
         const std::string& Speaker() const { return turn < int(members.size()) ? members[size_t(turn)] : members[0]; }
         bool Closing() const { return turn >= int(members.size()); }
         bool Has(const std::string& id) const { return std::find(members.begin(), members.end(), id) != members.end(); }
+        // Who `id` speaks to on its turn: the last one still here who spoke before it, else the first other member.
+        std::string Addressee(const std::string& id) const {
+            for (auto it = lines.rbegin(); it != lines.rend(); ++it)
+                if (it->first != id && Has(it->first)) return it->first;
+            for (const auto& m : members) if (m != id) return m;
+            return "";
+        }
     };
     void UpdateChatter(Scene& scene);
     void StartChat(Scene& scene, NPC& a, NPC& b);

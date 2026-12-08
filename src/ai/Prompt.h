@@ -76,10 +76,16 @@ struct NeighbourInput {
     std::string other, otherRole;    // "Bram", "the tavern keeper"
     std::vector<std::string> about;  // the speaker's memories of the other villager, oldest first
     std::string news;                // something the speaker could pass on ("" = nothing in particular)
-    std::string opening;             // the other's first words; "" = the speaker starts the chat
-    std::vector<std::string> heard;  // a group chat so far, "Bram: words" (used instead of opening)
+    std::string opening;             // the words the speaker answers, said by `other`; "" = the speaker starts the chat
+    // A group chat (three or four villagers). `other` is the one the speaker answers (whoever spoke last);
+    // listening: the rest, "Bram and Wren"; heard: what was said before `opening`, "Bram: words" or "You: words".
+    std::string listening;
+    std::vector<std::string> heard;
 };
-// The first user message of a chat between neighbours. Later turns are just "Bram: words".
+// The first user message of a chat between neighbours. Later turns are just "Bram: words". With only
+// `other` and `opening` this is exactly the two-villager shape the fine-tuned model was trained on;
+// a group chat keeps that shape (one neighbour addressed, their last words at the end) and adds who
+// else is listening and what was said before.
 std::string NeighbourPrompt(const NeighbourInput& in);
 std::string RoleOf(const NPCTraits& traits); // "a farmer", "the tavern keeper", "the merchant"
 

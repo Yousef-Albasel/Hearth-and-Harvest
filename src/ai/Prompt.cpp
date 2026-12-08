@@ -215,19 +215,24 @@ std::string RoleOf(const NPCTraits& t) {
 
 std::string NeighbourPrompt(const NeighbourInput& in) {
     std::string s = "[" + in.facts + "\nYou run into " + in.other + " (" + in.otherRole + "), one of your neighbours, not the traveller.";
+    if (!in.listening.empty())
+        s += "\n" + in.listening + (in.listening.find(" and ") != std::string::npos ? " are" : " is") +
+             " standing with you two and listening.";
     if (in.about.empty()) s += "\nNothing special comes to mind about " + in.other + ".";
     else {
         s += "\nWhat you remember about " + in.other + ":";
         for (const auto& m : in.about) s += "\n- " + m;
     }
     if (!in.news.empty()) s += "\nSomething on your mind you could tell " + in.other + ": " + in.news;
-    s += "\nThis is a short chat between neighbours: one or two sentences each, spoken to " + in.other + ".]\n";
-    if (!in.heard.empty()) { // a group chat: everything said so far, one line each
-        for (size_t i = 0; i < in.heard.size(); ++i) s += (i ? "\n" : "") + in.heard[i];
-        return s;
+    if (!in.heard.empty()) {
+        s += "\nSaid so far:";
+        for (const auto& h : in.heard) s += "\n- " + h;
     }
-    s += in.opening.empty() ? "(You speak first.)" : in.other + ": " + in.opening;
-    return s;
+    s += "\nThis is a short chat between neighbours: one or two sentences each, spoken to " + in.other + ".";
+    if (!in.listening.empty()) s += " Answer what " + in.other + " just said, speaking only for yourself.";
+    s += "]\n";
+    if (!in.opening.empty()) return s + in.other + ": " + in.opening;
+    return s + (in.heard.empty() ? "(You speak first.)" : "(Your turn to speak.)");
 }
 
 } // namespace ai
