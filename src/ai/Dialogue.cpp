@@ -126,7 +126,7 @@ void Dialogue::Open(Scene& scene, NPC& npc) {
     if (chatting && chat.Has(npc.GetId())) EndChat(scene, false); // the player cuts in
     bubbles.erase(npc.GetId());
     npcId = npc.GetId();
-    lines.clear(); history.clear(); shownMemories.clear(); reply.clear(); pendingPlayerText.clear();
+    lines.clear(); history.clear(); shownMemories.clear(); reply.clear(); pendingPlayerText.clear(); happened.clear();
     toldVillager.clear(); settledThisTurn = false;
     history.push_back({"system", SystemPrompt(scene, npc)});
     const float r = relationship[npcId];
@@ -192,6 +192,9 @@ bool Dialogue::Send(Scene& scene, const std::string& rawText) {
     // villager is told so (or told the player doesn't carry them after all).
     const std::string handIn = scene.QuestHandIn(*npc, text, lastAsked, settledThisTurn);
     if (!handIn.empty()) TellVillager(handIn);
+    // A deal on the table goes through (or not) before the villager answers; a "yes" that just handed
+    // in a request answers the request, not the deal.
+    if (!settledThisTurn) scene.AnswerOffer(*npc, text);
     pendingPlayerText = text;
     pendingQuery = ExpandQuery(scene, text);
     reply.clear();
@@ -254,6 +257,7 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
         }
     }
     if (!toldVillager.empty()) { content += "[" + toldVillager + "]\n"; toldVillager.clear(); }
+    if (!happened.empty()) { content += "[What just happened: " + happened + " It is done: say nothing against it.]\n"; happened.clear(); }
     content += "Traveller: " + text;
     history.push_back({"user", content});
 
@@ -400,6 +404,67 @@ static bool RepeatsEarlier(const std::vector<ChatMessage>& history, const std::s
     return false;
 }
 
+void Dialogue::Outcome(const std::string& id, const std::string& shown, const std::string& forVillager) {
+    if (!IsOpen() || id != npcId) return;
+    if (!shown.empty()) lines.push_back({false, "(" + shown + ".)"});
+    if (!forVillager.empty()) happened += (happened.empty() ? "" : " ") + forVillager + ".";
+}
+
+// Words and deeds in step: a reply that hands something over in words gives it, one that turns a gift
+// down never gives, and nobody steals in the middle of a talk with the player standing right there.
+void Dialogue::MatchWords(const std::string& said, NpcAction& action) const {
+    if (action.action == "steal") { action = {}; return; }
+    if (action.action == "give" && WordsRefuseGift(said)) { action = {}; action.action = "refuse"; return; }
+    // The goods this talk is about: the villager's words first, then the player's, then earlier lines.
+    const auto recentGoods = [&](GoodsMention what) {
+        for (size_t i = lines.size(), seen = 0; i-- > 0 && seen < 8; ++seen) {
+            const std::string& line = i + 1 == lines.size() ? said : lines[i].text;
+            if (line.empty() || line[0] == '(') continue; // the game's notes
+            const GoodsMention g = GoodsIn(line);
+            if (what.base.empty()) what.base = g.base;
+            if (what.crop < 0 && g.crop >= 0 && (g.base == what.base || g.base == "crops")) what.crop = g.crop;
+            if (what.amount == 0 && g.amount > 0) what.amount = g.amount;
+            if (!what.base.empty() && what.crop >= 0 && what.amount > 0) break;
+        }
+        return what;
+    };
+    // "4 seeds" from the model while the talk is about pumpkin seeds: those are the ones.
+    if ((action.action == "give" || action.action == "sell" || action.action == "buy") &&
+        (action.target == "seeds" || action.target == "crops")) {
+        GoodsMention known;
+        known.base = action.target;
+        known.amount = action.amount;
+        if (const int crop = recentGoods(known).crop; crop >= 0)
+            action.target = action.target == "seeds" ? std::string(CropName(crop)) + " seeds" : CropPlural(crop);
+        return;
+    }
+    // A price in the words while the player talks trade: that is an offer, at the game's price (Scene::CarryOutActions).
+    if (action.action == "say_only" && TalksTrade(pendingPlayerText) && WordsNamePrice(said)) {
+        GoodsMention what = recentGoods({});
+        if (what.base != "seeds" && what.base != "crops" && what.base != "drink") return;
+        NpcAction deal;
+        deal.action = DealDirection(pendingPlayerText);
+        deal.amount = std::max(1, GoodsIn(pendingPlayerText).amount > 0 ? GoodsIn(pendingPlayerText).amount : what.amount);
+        deal.target = what.base == "seeds" ? (what.crop >= 0 ? std::string(CropName(what.crop)) + " seeds" : "seeds")
+                    : what.base == "crops" ? (what.crop >= 0 ? CropPlural(what.crop) : "crops") : "drink";
+        CleanAction(deal);
+        if (deal.action != "say_only") action = deal;
+        return;
+    }
+    if ((action.action != "say_only" && action.action != "refuse") || !WordsGive(said)) return;
+    GoodsMention what = recentGoods({});
+    if (what.base.empty()) return; // the words give, but nothing says what: leave it as talk
+    if (what.base != "seeds" && what.base != "crops") what.crop = -1;
+    NpcAction gift;
+    gift.action = "give";
+    gift.amount = std::max(1, what.amount);
+    if (what.base == "seeds") gift.target = what.crop >= 0 ? std::string(CropName(what.crop)) + " seeds" : "seeds";
+    else if (what.base == "crops") gift.target = what.crop >= 0 ? CropPlural(what.crop) : "crops";
+    else gift.target = what.base;
+    CleanAction(gift);
+    if (gift.action == "give") action = gift;
+}
+
 void Dialogue::Finish(Scene& scene, bool truncated) {
     request = 0;
     NPC* npc = scene.FindNPC(npcId);
@@ -421,7 +486,9 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     }
     if (!lines.empty()) lines.back().text = said;
     CheckAction(pendingPlayerText, action);
-    // A request was just handed in and paid for by the game: the villager owes nothing more.
+    MatchWords(said, action);
+    // A request was just handed in and paid for by the game: the villager owes nothing more (also when
+    // the thank-you words read as a gift).
     if (settledThisTurn && (action.action == "give" || action.action == "sell" || action.action == "buy")) {
         scene.Log(name + " action " + action.action + " dropped: the request was just settled");
         action = {};
@@ -439,7 +506,7 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
         history.push_back({"assistant", j.dump()});
     }
     if (action.action != "say_only") {
-        lines.push_back({false, ActionLabel(name, action)});
+        if (const std::string label = ActionLabel(name, action); !label.empty()) lines.push_back({false, label});
         db.LogAction(scene.clock.totalHours, npcId, action.action, action.target + (action.amount ? " x" + std::to_string(action.amount) : ""),
                      "agreed in conversation");
         scene.Log(name + " action: " + action.action + " " + action.target);

@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <utility>
 
 namespace ai {
 
@@ -54,7 +56,9 @@ std::string PersonaPrompt(const std::string&, const NPCTraits& t) {
          "on; target seeds, crops or drink; amount), refuse (you turn down a request, a deal or something wicked), steal "
          "(target stall, player or a villager's name; only if it is in your nature and nobody would see), report (you will "
          "tell others about a wrong; target the wrongdoer's name). Use target \"\" and amount 0 when they do not apply. "
-         "Only act when the talk calls for it.";
+         "Only act when the talk calls for it. Your words and your action must agree: if you say you hand something over, "
+         "even for free, the action is give with what and how many; if you won't, it is refuse. Never promise in words what "
+         "your action does not do, and never ask to be paid for something you said was free.";
     if (!t.examples.empty()) {
         s += "\n\nExamples of how you answer:";
         for (const auto& e : t.examples) {
@@ -167,12 +171,10 @@ std::string PartialSay(const std::string& raw) {
 }
 
 std::string ActionLabel(const std::string& name, const NpcAction& a) {
-    const std::string what = a.amount > 0 ? std::to_string(a.amount) + " " + a.target : a.target;
     if (a.action == "go_to") return "(" + name + " heads to the " + a.target + ".)";
     if (a.action == "follow_player") return "(" + name + " will walk with you.)";
-    if (a.action == "give") return "(" + name + " offers you " + what + ".)";
-    if (a.action == "sell") return "(" + name + " offers to sell you " + what + ". Say yes to take the deal.)";
-    if (a.action == "buy") return "(" + name + " offers to buy " + what + " from you. Say yes to take the deal.)";
+    if (a.action == "give") return ""; // the game says what really changed hands (Scene::Exchange)
+    if (a.action == "sell" || a.action == "buy") return ""; // the game states the deal at its own price (Scene::CarryOutActions)
     if (a.action == "stop") return "(" + name + " stops and leaves you be.)";
     if (a.action == "refuse") return "(" + name + " refuses.)";
     if (a.action == "steal") return "(" + name + " eyes the " + (a.target.empty() ? std::string("coins") : a.target) + "...)";
@@ -268,12 +270,92 @@ bool SaysYes(const std::string& playerText) {
     return HasAny(t, {" yes", " yeah", " yep", " ok", "okay", " deal", " sure", " fine", "accept", " alright", "i'll take", "ill take", "agreed", " done"});
 }
 
+bool SaysNo(const std::string& playerText) {
+    const std::string t = " " + Lower(playerText) + " ";
+    return HasAny(t, {" no ", " no,", " no.", " no!", " nope", " nah", "no thanks", "no deal", "decline", "too much", "too expensive",
+                      "not interested", "don't want", "dont want", "never mind", "nevermind", "forget it", "not now"});
+}
+
+bool TakesOffer(const std::string& playerText) {
+    if (SaysYes(playerText)) return true;
+    if (SaysNo(playerText)) return false;
+    const std::string t = " " + Lower(playerText) + " ";
+    return HasAny(t, {"give me", "give it", "give them", "gimme", "hand it", "hand them", "hand over", "hand me", "pass it",
+                      "i'll take", "ill take", "i will take", "i'll have", "i will have", "i want it", "i want them", "please do"});
+}
+
+bool WordsRefuseGift(const std::string& say) {
+    const std::string t = " " + Lower(say) + " ";
+    return HasAny(t, {"don't give", "do not give", "won't give", "will not give", "never give", "no gift", "not free", "isn't free",
+                      "is not free", "nothing is free", "nothing's free", "nothing for free", "not for free", "not for nothing",
+                      "no such thing", "don't do gifts", "don't do free", "not a charity", "no charity", "don't have", "do not have",
+                      "haven't got", "none left", "no more left", "or leave it", "not giving", "won't hand", "keep my"});
+}
+
+bool WordsGive(const std::string& say) {
+    if (WordsRefuseGift(say)) return false;
+    const std::string t = " " + Lower(say) + " ";
+    if (HasAny(t, {" coin", " pay ", " pay.", " pay,", " pay!", " pay?", "price", " cost", " owe"})) return false; // a sale, not a gift
+    return HasAny(t, {"for free", "free of charge", "for nothing", "on the house", "here you go", "here you are", "here, take",
+                      "take it", "take them", "take these", "take this", "they're yours", "theyre yours", "they are yours",
+                      "it's yours", "its yours", "it is yours", "yours to keep", "as a gift", "my gift", "a gift for you",
+                      "a gift to you", "you can have them", "you can have it", "you can have some", "free seed", "free crop",
+                      "free wheat", "free corn", "free carrot", "free pumpkin", "free drink", "free ale", "free for you",
+                      "for you, free", "free, for you"}) ||
+           (HasAny(t, {" free ", " free!", " free.", " free,"}) && HasAny(t, {"for you", "yours"})); // "two seeds for you! free as the wind"
+}
+
+bool TalksTrade(const std::string& playerText) {
+    const std::string t = " " + Lower(playerText) + " ";
+    return HasAny(t, {"buy", "sell", "trade", "deal", "price", "cost", "how much", "seed", "crop", "drink", " ale", "pay", "swap"});
+}
+
+bool WordsNamePrice(const std::string& say) {
+    const std::string t = " " + Lower(say) + " ";
+    if (WordsGive(say) || HasAny(t, {"not selling", "won't sell", "don't sell", "not buying", "won't buy", "don't buy", "none left",
+                                     "don't have", "do not have", "no deal"})) return false;
+    if (!HasAny(t, {" coin", " each", " apiece", " a piece"})) return false;
+    const GoodsMention g = GoodsIn(say);
+    return g.amount > 0; // a number: the price or how many
+}
+
+std::string DealDirection(const std::string& playerText) {
+    const std::string t = " " + Lower(playerText) + " ";
+    return HasAny(t, {"buy my", "buy these", "buy some of my", "buy from me", "i'll sell", "ill sell", "i will sell", "i sell",
+                      "want to sell", "sell you", "sell to you", "take my"}) ? "buy" : "sell";
+}
+
+GoodsMention GoodsIn(const std::string& text) {
+    const std::string t = " " + Lower(text) + " ";
+    GoodsMention g;
+    g.crop = FindCrop(t);
+    if (t.find("seed") != std::string::npos) g.base = "seeds";
+    else if (g.crop >= 0 || HasAny(t, {" crop", "harvest", "vegetable", "produce"})) g.base = "crops";
+    else if (HasAny(t, {" coin", " money", " gold"})) g.base = "coins";
+    else if (HasAny(t, {" drink", " ale", " beer", " cider", " wine"})) g.base = "drink";
+    // The first number said: digits, a number word, "a couple", "a few".
+    static const char* words[] = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                                  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"};
+    size_t best = std::string::npos;
+    for (size_t i = 0; i < t.size(); ++i)
+        if (std::isdigit(static_cast<unsigned char>(t[i]))) { best = i; g.amount = std::atoi(t.c_str() + i); break; }
+    for (int n = 0; n < 20; ++n) {
+        const auto at = t.find(" " + std::string(words[n]) + " ");
+        if (at != std::string::npos && at < best) { best = at; g.amount = n + 1; }
+    }
+    for (const auto& [phrase, n] : {std::pair<const char*, int>{" a couple", 2}, {" a few", 3}, {" a pair", 2}}) {
+        const auto at = t.find(phrase);
+        if (at != std::string::npos && at < best) { best = at; g.amount = n; }
+    }
+    return g;
+}
+
 void CheckAction(const std::string& playerText, NpcAction& a) {
     if (AsksToStop(playerText)) { a = {}; a.action = "stop"; return; }
     const std::string t = " " + Lower(playerText) + " ";
     // A sale needs the player to talk trade: "give me money" or a bare "please" is never a sale.
     if (a.action == "sell" || a.action == "buy") {
-        if (!HasAny(t, {"buy", "sell", "trade", "deal", "price", "cost", "how much", "seed", "crop", "drink", " ale", "pay", "swap"})) a = {};
+        if (!TalksTrade(playerText)) a = {};
         return;
     }
     if (a.action != "follow_player") return;
