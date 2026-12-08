@@ -93,6 +93,11 @@ cmake --build . --config Release
 .\bin\Release\HEARTH-AND-HARVEST.exe
 ```
 
+To share the game, run `powershell -ExecutionPolicy Bypass -File tools\package.ps1`
+from the repository root. It builds Release and puts everything a player needs (game,
+DLLs, MSVC runtime, assets, shaders, models, model server) in `dist\HearthAndHarvest`
+and `dist\HearthAndHarvest.zip`. Players unzip it and run `game\HEARTH-AND-HARVEST.exe`.
+
 A fresh Visual Studio build selects Win32 to match the bundled
 libraries. If reusing a directory previously configured for x64, run
 `cmake --fresh ..` once (CMake 3.24+), then build normally.
