@@ -127,6 +127,29 @@ void Dialogue::Open(Scene& scene, NPC& npc) {
                                                 : "(" + npc.GetTraits().name + " stops and turns to you.)")});
 }
 
+void Dialogue::OpenApproach(Scene& scene, NPC& npc, const std::string& prompt) {
+    Open(scene, npc);
+    lines.back().text = "(" + npc.GetTraits().name + " walks up to you.)";
+    if (!ModelReady()) { Close(scene); return; }
+    history.push_back({"user", prompt});
+    pendingPlayerText.clear();
+    approaching = true;
+    retried = true; // no second try: there is no player line to ask again
+    lines.push_back({false, ""});
+    SubmitReply(scene, -1);
+}
+
+void Dialogue::RememberDeed(Scene& scene, const std::string& id, const std::string& what, int importance) {
+    Memory m;
+    m.npcId = id;
+    m.gameTime = scene.clock.totalHours;
+    m.type = MemoryType::Talk;
+    m.about = "player";
+    m.importance = importance;
+    m.text = DayLabel(m.gameTime) + ": " + what;
+    Remember(std::move(m));
+}
+
 void Dialogue::Close(Scene& scene) {
     if (!IsOpen()) return;
     if (request) { llm.Cancel(request); request = 0; }
@@ -378,6 +401,11 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     }
     requestedActions.push_back({npcId, action, "", pendingPlayerText}); // say_only too: a "yes" can take a deal
 
+    if (approaching) { // the villager spoke first: remember the ask, nothing was said to answer
+        approaching = false;
+        RememberDeed(scene, npcId, "you walked up to the traveller and asked: \"" + Clip(said, 200) + "\"", 3);
+        return;
+    }
     Memory m;
     m.npcId = npcId;
     m.gameTime = scene.clock.totalHours;

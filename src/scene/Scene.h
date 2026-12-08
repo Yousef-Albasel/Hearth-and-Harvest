@@ -103,6 +103,20 @@ public:
     std::string followerId; double followUntil = 0; // the villager walking with the player, until (game hours)
     void StopFollowing(const std::string& why);
     // A deal a villager offered the player (sell to or buy from them); a "yes" in the next line takes it.
+    // Villagers' requests (Quests.cpp): one at a time, a villager walks up and asks for a few crops or seeds.
+    struct Quest {
+        enum State { None, Walking, Asked, Accepted } state = None;
+        std::string npcId, good;    // good: "crops" or "seeds"
+        int amount = 0, reward = 0; // reward: coins
+        double until = 0;           // game hours: give up walking / the job lapses
+        bool handedOver = false;
+    } quest;
+    double nextQuestAt = 2;         // game hours
+    void UpdateQuests();
+    void StartQuest(NPC& npc);     // this villager sets off to ask the player
+    void QuestAnswer(NPC& npc, const std::string& said);
+    void EndQuest(const std::string& why);
+    std::string QuestText();        // "Bring Mara 3 crops (19 coins)" while a request is taken, else ""
     struct Offer { std::string npcId, kind, good; int amount = 0; double until = 0; } offer; // until: game hours
     std::vector<glm::vec3> marketSpots, marketLooks; // where customers stand at each stall, and what they face
     std::vector<glm::ivec2> marketTiles;           // the same spots as walkable tiles

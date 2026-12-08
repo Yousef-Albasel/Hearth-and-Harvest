@@ -33,6 +33,10 @@ public:
     const std::string& TalkingTo() const { return npcId; }
     std::string PartnerName(const Scene& scene) const;
     void Open(Scene& scene, NPC& npc);
+    // The villager walked up to the player and speaks first; prompt: ApproachPrompt (src/scene/Quests.cpp).
+    void OpenApproach(Scene& scene, NPC& npc, const std::string& prompt);
+    void AddNote(const std::string& text) { lines.push_back({false, text}); } // "(You hand over 3 crops.)"
+    void RememberDeed(Scene& scene, const std::string& npcId, const std::string& what, int importance); // "the traveller brought you 3 crops"
     void Close(Scene& scene);
     bool Send(Scene& scene, const std::string& text); // false while a reply is still coming
     bool Replying() const { return request != 0 || queryRequest != 0; }
@@ -118,6 +122,7 @@ private:
     std::string pendingQuery;           // the player's words plus the names their role words point to (recall)
     int request = 0;
     bool retried = false;               // this reply already broke character once
+    bool approaching = false;           // the villager is speaking first (no player line to answer)
     int queryRequest = 0;               // embedding of the player's words, needed before recall
     double querySentAt = 0;             // real seconds (glfw-free steady clock)
     std::map<int, Memory> embeddingMemories; // new memories waiting for their vector before they are saved

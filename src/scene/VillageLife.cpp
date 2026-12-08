@@ -467,6 +467,7 @@ void Scene::CarryOutActions() {
         const auto& a = request.action;
         const std::string name = npc->GetTraits().name;
         const bool toPlayer = request.other.empty();
+        if (toPlayer && !request.said.empty()) QuestAnswer(*npc, request.said);
         // The player's answer to a deal on the table.
         if (toPlayer && offer.npcId == npc->GetId() && a.action != "sell" && a.action != "buy") {
             if (ai::SaysYes(request.said)) Exchange(*npc, offer.kind, offer.good, offer.amount, nullptr);

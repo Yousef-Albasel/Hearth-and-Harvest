@@ -463,6 +463,7 @@ void Scene::Update(float dt, bool updatePlayer) {
     dt = std::clamp(dt, 0.0f, 0.1f);
     dialogue.Update(*this);
     CarryOutActions();
+    UpdateQuests();
     if (dialogue.IsOpen()) {
         // The conversation ends when the player walks off or the villager goes indoors.
         const NPC* partner = FindNPC(dialogue.TalkingTo());

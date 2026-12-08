@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 #include <exception>
+#include <chrono>
+#include <thread>
 
 namespace {
 unsigned Crc(const unsigned char* data, size_t n, unsigned crc = 0xFFFFFFFFu) {
@@ -132,6 +134,30 @@ int main(int argc, char** argv) {
             else if (cmd == "fox") scene.events.SendCrows(scene, "", true);
             else if (cmd == "thief") scene.events.SendThief(scene);
             else if (cmd == "like") { std::string id; float r; in >> id >> r; scene.dialogue.AdjustRelationship(id, r - scene.dialogue.Relationship(id)); }
+            else if (cmd == "wait") { // wait <real seconds>: keep the game running in real time (model replies arrive)
+                float seconds; in >> seconds;
+                for (int f = 0; f < int(seconds * 20); ++f) { scene.Update(.05f, false); std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+            }
+            else if (cmd == "say") { // say <words>: the player's line in the open conversation
+                std::string said; std::getline(in, said);
+                if (!scene.dialogue.Send(scene, said)) std::printf("say: no conversation open or still replying\n");
+            }
+            else if (cmd == "quest") { // quest: the request in progress and the conversation so far
+                const char* states[] = {"none", "walking", "asked", "accepted"};
+                std::printf("quest: %s %s %d %s for %d coins | %s\n", states[scene.quest.state], scene.quest.npcId.c_str(), scene.quest.amount,
+                            scene.quest.good.c_str(), scene.quest.reward, scene.QuestText().c_str());
+                for (const auto& l : scene.dialogue.Lines()) std::printf("   %s %s\n", l.fromPlayer ? ">" : "<", l.text.c_str());
+                std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds, scene.purse.crops);
+            }
+            else if (cmd == "talk") { // talk <name>: open a conversation with a villager
+                std::string name; in >> name;
+                for (auto& n : scene.npcs) if (n->GetTraits().name == name) scene.dialogue.Open(scene, *n);
+            }
+            else if (cmd == "ask") { // ask <name>: that villager comes to ask the player for something
+                std::string name; in >> name;
+                for (auto& n : scene.npcs) if (n->GetTraits().name == name) scene.StartQuest(*n);
+            }
+            else if (cmd == "purse") { in >> scene.purse.money >> scene.purse.seeds >> scene.purse.crops; }
             else if (cmd == "agree") { // agree <name> <action> <target> <amount> [player's words]: a reply to the player
                 std::string name, said; ai::NpcAction a; in >> name >> a.action >> a.target >> a.amount;
                 std::getline(in, said);

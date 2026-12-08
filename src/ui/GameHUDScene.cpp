@@ -35,6 +35,7 @@ void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int
         if (hint.empty()) hint = scene.TradeHint();
         if (hint.empty()) hint = scene.TalkHint();
         if (hint.empty()) hint = scene.farm.GetInteractionHint(p.x, p.z);
+        if (hint.empty()) hint = scene.QuestText(); // a villager's request the player took
         if (!hint.empty()) Hint(hint);
     }
     EndFrame();
