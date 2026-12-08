@@ -182,6 +182,7 @@ void GameHUD::Trade(const TradeView& view) {
         const auto& d = deals[i];
         const float alpha = d.possible ? 1 : .4f;
         if (i > 0) painter.Box({listMin.x + 8 * s, y - .5f * s}, {listMax.x - 8 * s, y + .5f * s}, .5f * s, Rgb(214, 162, 88, .22f));
+        if (int(i) == view.selected) painter.Box({listMin.x + 3 * s, y + 3 * s}, {listMax.x - 3 * s, y + rowH - 3 * s}, 6 * s, Rgb(214, 162, 88, .32f), Rgb(170, 120, 60, .32f));
         const float midY = y + rowH * .5f;
         const glm::vec2 iconCentre{listMin.x + 14 * s + icon * .5f, midY};
         if (d.label.rfind("Sell", 0) == 0) art::Wheat(painter, iconCentre, icon, alpha);
@@ -203,9 +204,16 @@ void GameHUD::Trade(const TradeView& view) {
     }
     y += 12 * s;
     const float capH = std::round(small.lineHeight + 3 * s);
-    const float closeW = capH + 8 * s + painter.TextWidth(FontId::Small, "Close");
-    const float cap = KeyCap({cx - closeW * .5f, y}, "E", .9f);
-    painter.Text(FontId::Small, {cx - closeW * .5f + cap + 8 * s, y + 2 * s}, "Close", Muted);
+    const std::string pickText = "Pick   ", takeText = "Take   ", closeText = "Close";
+    const float keyW = capH + 8 * s;
+    const float closeW = keyW * 3 + painter.TextWidth(FontId::Small, pickText + takeText + closeText);
+    float kx = cx - closeW * .5f;
+    kx += KeyCap({kx, y}, "W/S", .9f) + 8 * s;
+    painter.Text(FontId::Small, {kx, y + 2 * s}, pickText, Muted); kx += painter.TextWidth(FontId::Small, pickText);
+    kx += KeyCap({kx, y}, "Enter", .9f) + 8 * s;
+    painter.Text(FontId::Small, {kx, y + 2 * s}, takeText, Muted); kx += painter.TextWidth(FontId::Small, takeText);
+    kx += KeyCap({kx, y}, "E", .9f) + 8 * s;
+    painter.Text(FontId::Small, {kx, y + 2 * s}, closeText, Muted);
 }
 
 // The conversation: the exchange so far as speech pills (theirs left, yours right), the reply as it

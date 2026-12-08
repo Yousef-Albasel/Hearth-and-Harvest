@@ -13,6 +13,21 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
         for (auto& d : dealDown) d = true; // a digit typed in the chat must not trade afterwards
         return;
     }
+    // The trade panel: W/S or the arrows pick a deal, Enter or Space takes it; the player stands still.
+    const bool up = glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS;
+    const bool down = glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS;
+    const bool enter = glfwGetKey(window, GLFW_KEY_ENTER) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_KP_ENTER) == GLFW_PRESS || jump;
+    const bool trading = active && scene.tradeOpen;
+    if (trading) {
+        const int count = int(scene.TradeDeals().size());
+        if (count > 0) {
+            if (wasActive && up && !upDown) scene.tradeChoice = (scene.tradeChoice + count - 1) % count;
+            if (wasActive && down && !downDown) scene.tradeChoice = (scene.tradeChoice + 1) % count;
+            scene.tradeChoice = std::clamp(scene.tradeChoice, 0, count - 1);
+            if (wasActive && enter && !enterDown) scene.Trade(scene.tradeChoice);
+        }
+    } else scene.tradeChoice = 0;
+    upDown = up; downDown = down; enterDown = enter;
     if (active) {
         camera.SetLookAngles(scene.player.GetLookAngles());
         if (wasActive) camera.updateMouseInput(1.0f / 60, (x - lastX) * .5f, (lastY - y) * .5f);
@@ -21,10 +36,13 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
         if (glm::length(forward) > .001f) forward = glm::normalize(forward);
         const auto right = glm::cross(forward, glm::vec3(0, 1, 0));
         glm::vec3 direction(0);
+        if (trading) {} // W/S move the trade panel's choice, not the player
+        else {
         if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) direction += forward;
         if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) direction -= forward;
         if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) direction -= right;
         if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) direction += right;
+        }
         const auto previousPosition=scene.player.GetPosition();
         scene.player.Move(direction, glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ? 10.0f : 5.0f,
             std::clamp(dt, 0.0f, .1f));
@@ -34,7 +52,7 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
         const float edge=scene.farm.GetWorldSize()*.5f-Scene::playerRadius;
         scene.player.SetPosition({std::clamp(solved.x,-edge,edge),moved.y,std::clamp(solved.y,-edge,edge)});
         (void)previousPosition;
-        if (wasActive && jump && !spaceDown) scene.player.Jump();
+        if (wasActive && jump && !spaceDown && !trading) scene.player.Jump();
         if (wasActive && interact && !interactDown) scene.Interact();
         if (wasActive && talk && !talkDown) scene.Talk();
         // Trade panel: 1-4 pick a deal.

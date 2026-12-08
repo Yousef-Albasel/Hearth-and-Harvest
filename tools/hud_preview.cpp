@@ -97,7 +97,7 @@ void Shoot(GameHUD& hud, int w, int h, const char* path, bool chat, bool replyin
             hud.Chat(view, input);
         } else {
             hud.Trade({"Godric\xE2\x80\x99s Stall", {{"Sell all crops (3)", 36, true}, {"Sell 1 crop", 12, true},
-                                                   {"Buy 1 seed", -2, true}, {"Buy 5 seeds", -10, false}}});
+                                                   {"Buy 1 seed", -2, true}, {"Buy 5 seeds", -10, false}}, 1});
             hud.Hint("[E] Talk to Bram");
         }
         if (menu) hud.PauseMenu({"Game saved (Day 3, 08:15)", true}, {});

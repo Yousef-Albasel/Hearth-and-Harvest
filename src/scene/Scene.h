@@ -138,6 +138,7 @@ public:
     std::string TradeHint() const;               // "[E] Trade with Godric", "Market closed (opens 08:00)", or ""
     // E next to the merchant opens the trade panel; keys 1-4 pick a deal while it is open.
     bool tradeOpen = false;
+    int tradeChoice = 0;                         // the highlighted deal (W/S or arrows move it, Enter or Space takes it)
     struct Deal { std::string label; int coins; bool possible; };
     std::vector<Deal> TradeDeals() const;        // sell all, sell 1, buy 1 seed, buy 5 seeds
     void Trade(int deal);

@@ -31,6 +31,7 @@ void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int
         const NPC* merchant = scene.Merchant();
         TradeView trade{merchant ? merchant->GetTraits().name + "\u2019s Stall" : std::string("Market"), {}};
         for (const auto& d : scene.TradeDeals()) trade.deals.push_back({d.label, d.coins, d.possible});
+        trade.selected = scene.tradeChoice;
         Trade(trade);
     }
     if (menuOpen) {

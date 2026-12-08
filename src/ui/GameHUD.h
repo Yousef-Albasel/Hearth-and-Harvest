@@ -23,7 +23,7 @@ public:
 
     // The pieces, fed plain data (Draw fills these from the scene; tools/hud_preview.cpp uses them directly).
     struct StatusView { std::string clock; int money = 0, seeds = 0, crops = 0; std::string modelStatus; };
-    struct TradeView { struct Deal { std::string label; int coins; bool possible; }; std::string title; std::vector<Deal> deals; };
+    struct TradeView { struct Deal { std::string label; int coins; bool possible; }; std::string title; std::vector<Deal> deals; int selected = -1; };
     struct ChatView {
         std::string name;
         const std::vector<ai::ChatLine>* lines = nullptr;
