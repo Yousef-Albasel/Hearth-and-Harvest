@@ -109,7 +109,9 @@ private:
         int request = 0;
         std::string raw;
         double startedAt = 0, turnReadyAt = 0;
-        Memory news; bool hasNews = false;
+        // What the opener brings up: news (important, passed on as something heard) or a smaller topic
+        // from its own day (talked about, not passed on). hasNews: either one; passOn: it is news.
+        Memory news; bool hasNews = false, passOn = false;
         std::vector<ChatMessage> openerPrompt; // members[0]'s system and first message, reused for its closing line
         const std::string& Speaker() const { return turn < int(members.size()) ? members[size_t(turn)] : members[0]; }
         bool Closing() const { return turn >= int(members.size()); }

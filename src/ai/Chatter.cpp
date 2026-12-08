@@ -4,6 +4,7 @@
 #include "scene/Scene.h"
 #include "NPC/NPC.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 
@@ -14,7 +15,9 @@
 // answers whoever spoke last, and the prompt names the others as listening (the small model was only
 // trained on two-villager chats, so a group turn is shown to it in that same shape). A brings up the most important thing on its mind from
 // the last three days; B keeps it as a "heard" memory and may pass it on later, a little less important
-// each time. A "report" said within earshot is overheard by everyone close by.
+// each time. With no news the opener brings up something smaller from its own day, so the chat has a
+// subject. A chat stays short: at most two answers before the opener closes, sooner when an answer is
+// just a few words. A "report" said within earshot is overheard by everyone close by.
 namespace ai {
 
 static constexpr float kMeetDistance = 3.5f;   // metres between two villagers for a chat to start
@@ -26,6 +29,9 @@ static constexpr double kChatTimeout = 30.0;   // real seconds; a chat that take
 static constexpr double kNewsWindow = 72.0;    // game hours: how old news may be
 static constexpr int kNewsImportance = 3;      // the least important memory worth passing on
 static constexpr size_t kMaxMembers = 4;       // people in one chat
+static constexpr int kTopicImportance = 2;     // something smaller from the opener's own day, when it has no news
+static constexpr double kTopicWindow = 24.0;   // game hours: how old such a topic may be
+static constexpr size_t kMaxAnswers = 2;       // answers before the opener closes (the rest of a group listens)
 
 static std::string Clip(const std::string& s, size_t n) { return s.size() <= n ? s : s.substr(0, n) + "..."; }
 static std::string DayLabel(double totalHours) {
@@ -41,11 +47,19 @@ static float Distance(const NPC& a, const NPC& b) {
 static std::string PairKey(const std::string& a, const std::string& b) { return a < b ? a + "|" + b : b + "|" + a; }
 static bool FreeToChat(const NPC& npc) { return !npc.IsHidden() && !npc.OnErrand() && npc.GetCurrentState() != CharacterState::Walking; }
 
-// The most important recent thing `teller` could pass on to `listener`, if any.
+// Memories that make nothing to tell: the villager's own words when it walked up to the traveller (it
+// would just say them again) and earlier chats with neighbours.
+static bool WorthTelling(const Memory& m) {
+    return m.text.find("walked up to the traveller") == std::string::npos && m.text.find("you chatted with") == std::string::npos;
+}
+
+// The most important recent thing `teller` could pass on to `listener`, if any. Smaller things from the
+// teller's own day with minImportance kTopicImportance and window kTopicWindow.
 static bool FindNews(VillageDB& db, const std::set<std::string>& told, const std::string& teller, const std::string& listener,
-                     double now, Memory& out) {
-    for (auto& m : db.Notable(teller, now - kNewsWindow, kNewsImportance, 8)) {
-        if (m.about == listener || told.count(listener + "|" + std::to_string(m.id))) continue;
+                     double now, Memory& out, int minImportance = kNewsImportance, double window = kNewsWindow) {
+    for (auto& m : db.Notable(teller, now - window, minImportance, 16)) {
+        if (m.about == listener || !WorthTelling(m) || told.count(listener + "|" + std::to_string(m.id))) continue;
+        if (minImportance < kNewsImportance && m.type == MemoryType::Heard) continue; // old gossip, already faded
         out = std::move(m);
         return true;
     }
@@ -76,6 +90,27 @@ static std::string DropSpeakerLabel(Scene& scene, const std::vector<std::string>
         }
     }
     return said;
+}
+
+// Who a memory is about, as the speaker would say it: "the traveller", "Wren", or "".
+static std::string SubjectName(Scene& scene, const std::string& about) {
+    if (about == "player") return "the traveller";
+    if (about.empty()) return "";
+    const NPC* n = scene.FindNPC(about);
+    return n ? n->GetTraits().name : "";
+}
+
+// A line that says next to nothing ("All right.", "Good enough for me."): the subject is spent.
+static bool Filler(const std::string& said) {
+    if (said.find('?') != std::string::npos) return false;
+    int words = 0;
+    bool inWord = false;
+    for (const char c : said) {
+        const bool letter = std::isalnum(static_cast<unsigned char>(c)) || c == '\'';
+        words += letter && !inWord;
+        inWord = letter;
+    }
+    return words < 5;
 }
 
 static std::string Names(Scene& scene, const std::vector<std::string>& ids, const std::string& except,
@@ -143,7 +178,9 @@ void Dialogue::StartChat(Scene& scene, NPC& a, NPC& b) {
     chat.members = {a.GetId(), b.GetId()};
     chat.joinedAt = {{a.GetId(), 0}, {b.GetId(), 0}};
     chat.startedAt = chat.turnReadyAt = Now();
-    chat.hasNews = FindNews(db, told, a.GetId(), b.GetId(), scene.clock.totalHours, chat.news);
+    chat.passOn = FindNews(db, told, a.GetId(), b.GetId(), scene.clock.totalHours, chat.news);
+    chat.hasNews = chat.passOn ||
+                   FindNews(db, told, a.GetId(), b.GetId(), scene.clock.totalHours, chat.news, kTopicImportance, kTopicWindow);
     NeighbourInput in;
     in.facts = WorldFacts(scene, a);
     in.other = b.GetTraits().name;
@@ -153,7 +190,8 @@ void Dialogue::StartChat(Scene& scene, NPC& a, NPC& b) {
     chat.openerPrompt = {{"system", SystemPrompt(scene, a)}, {"user", NeighbourPrompt(in)}};
     chatting = true;
     pairChattedAt[PairKey(a.GetId(), b.GetId())] = scene.clock.totalHours;
-    scene.Log(a.GetTraits().name + " starts chatting with " + b.GetTraits().name + (chat.hasNews ? " (has news)" : ""));
+    scene.Log(a.GetTraits().name + " starts chatting with " + b.GetTraits().name +
+              (chat.passOn ? " (has news)" : chat.hasNews ? " (has something to talk about)" : ""));
 }
 
 void Dialogue::JoinChat(Scene& scene, NPC& npc) {
@@ -187,6 +225,7 @@ void Dialogue::SubmitChatTurn(Scene& scene) {
         in.listening = Names(scene, chat.members, speakerId, toId);
         for (const auto& m : db.MemoriesAbout(speakerId, toId, 3)) in.about.push_back(m.text);
         if (chat.lines.empty() && chat.hasNews) in.news = chat.news.text; // the opener, when someone joined before it spoke
+        in.closing = chat.Closing();
         // What the speaker heard: from the line before it walked up (it caught the end of that one).
         const auto joined = chat.joinedAt.find(speakerId);
         size_t from = joined == chat.joinedAt.end() || joined->second == 0 ? 0 : joined->second - 1;
@@ -197,6 +236,12 @@ void Dialogue::SubmitChatTurn(Scene& scene) {
             in.heard.push_back((id == speakerId ? std::string("You") : NameOf(scene, id)) + ": " + said);
         }
         if (answered < chat.lines.size()) in.opening = chat.lines.back().second;
+        // What the speaker knows about whoever the news is about, so its answer can add something real.
+        if (chat.hasNews && speakerId != chat.members[0] && chat.news.about != speakerId && chat.news.about != toId) {
+            in.topicName = SubjectName(scene, chat.news.about);
+            if (!in.topicName.empty())
+                for (const auto& m : db.MemoriesAbout(speakerId, chat.news.about, 2)) in.topicMemories.push_back(m.text);
+        }
         messages = {{"system", SystemPrompt(scene, *speaker)}, {"user", NeighbourPrompt(in)}};
     }
     LlmRequest r;
@@ -254,6 +299,8 @@ void Dialogue::OnChatEvent(Scene& scene, const LlmEvent& e) {
     }
     if (chat.Closing()) { EndChat(scene, true); return; }
     ++chat.turn;
+    // Keep it short: after two answers, or an answer that says next to nothing, the opener closes.
+    if (chat.lines.size() - 1 >= kMaxAnswers || (speakerId != chat.members[0] && Filler(said))) chat.turn = int(chat.members.size());
     chat.turnReadyAt = Now() + .5 + .03 * double(said.size()); // let the bubble be read first
 }
 
@@ -292,7 +339,9 @@ void Dialogue::EndChat(Scene& scene, bool remember) {
                           " said \"" + Clip(said, 140) + "\"";
         }
         const auto joined = chat.joinedAt.find(id);
-        const bool heardNews = chat.hasNews && id != chat.members[0] && (joined == chat.joinedAt.end() || joined->second == 0);
+        const bool present = id != chat.members[0] && (joined == chat.joinedAt.end() || joined->second == 0);
+        const bool heardNews = chat.passOn && present;
+        if (chat.hasNews && present) told.insert(id + "|" + std::to_string(chat.news.id)); // not brought up to them again
         m.type = heardNews ? MemoryType::Heard : MemoryType::Talk;
         m.importance = heardNews ? std::max(2, chat.news.importance - 1) : 2;
         m.text = day + ": you chatted with " + Names(scene, chat.members, id) + ". " + transcript;
@@ -301,7 +350,7 @@ void Dialogue::EndChat(Scene& scene, bool remember) {
     }
     if (!IsOpen()) db.Flush();
     scene.Log("Chat led by " + openerName + " with " + Names(scene, chat.members, chat.members[0]) + " remembered" +
-              (chat.hasNews ? " (news passed on)" : ""));
+              (chat.passOn ? " (news passed on)" : ""));
 }
 
 } // namespace ai

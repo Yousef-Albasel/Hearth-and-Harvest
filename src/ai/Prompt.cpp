@@ -225,13 +225,21 @@ std::string NeighbourPrompt(const NeighbourInput& in) {
         s += "\nWhat you remember about " + in.other + ":";
         for (const auto& m : in.about) s += "\n- " + m;
     }
+    if (!in.topicMemories.empty() && in.topicName != in.other) {
+        s += "\nWhat you know about " + in.topicName + ":";
+        for (const auto& m : in.topicMemories) s += "\n- " + m;
+    }
     if (!in.news.empty()) s += "\nSomething on your mind you could tell " + in.other + ": " + in.news;
     if (!in.heard.empty()) {
         s += "\nSaid so far:";
         for (const auto& h : in.heard) s += "\n- " + h;
     }
     s += "\nThis is a short chat between neighbours: one or two sentences each, spoken to " + in.other + ".";
-    if (!in.listening.empty()) s += " Answer what " + in.other + " just said, speaking only for yourself.";
+    if (!in.listening.empty()) {
+        if (in.opening.empty() && !in.news.empty()) s += " Tell " + in.other + " plainly what happened, saying who did what.";
+        else if (in.closing) s += " Answer what " + in.other + " just said and bring the chat to an end.";
+        else s += " Answer what " + in.other + " just said and stay on that subject, speaking only for yourself.";
+    }
     s += "]\n";
     if (!in.opening.empty()) return s + in.other + ": " + in.opening;
     return s + (in.heard.empty() ? "(You speak first.)" : "(Your turn to speak.)");

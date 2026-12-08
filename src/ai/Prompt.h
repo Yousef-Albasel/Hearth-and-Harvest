@@ -100,6 +100,11 @@ struct NeighbourInput {
     // listening: the rest, "Bram and Wren"; heard: what was said before `opening`, "Bram: words" or "You: words".
     std::string listening;
     std::vector<std::string> heard;
+    // What the talk is about: someone the news or topic concerns ("Wren", "the traveller") and the
+    // speaker's own memories of them, so a reply can add something real instead of filler.
+    std::string topicName;
+    std::vector<std::string> topicMemories;
+    bool closing = false;            // a group chat's last line: answer and bring the chat to an end
 };
 // The first user message of a chat between neighbours. Later turns are just "Bram: words". With only
 // `other` and `opening` this is exactly the two-villager shape the fine-tuned model was trained on;
