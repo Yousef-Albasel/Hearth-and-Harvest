@@ -7,6 +7,7 @@
 #include "Vendor/imgui/imgui_impl_glfw.h"
 #include "Vendor/imgui/imgui_impl_opengl3.h"
 #include <algorithm>
+#include <string>
 
 int main() {
     Window window(1440, 900, "Hearth and Harvest");
@@ -26,6 +27,8 @@ int main() {
         Camera gameCamera({0, 2.3f, 6}, {0, 0, -1}, {0, 1, 0});
         PlayerInput playerInput;
         GameHUD hud; hud.Init(window.GetWindow());
+        // Continue the saved game, if there is one (Esc > Save game writes it).
+        if (std::string note; scene.LoadGame(note)) { scene.interactionMessage = note; scene.messageTimer = 5; }
         float previous = static_cast<float>(glfwGetTime());
         while (!window.shouldClose()) {
             glfwPollEvents();
@@ -35,11 +38,14 @@ int main() {
             if (width == 0 || height == 0) { glfwWaitEventsTimeout(.05); continue; }
             ImGui_ImplOpenGL3_NewFrame(); ImGui_ImplGlfw_NewFrame(); ImGui::NewFrame();
             editor.Draw(scene, renderer);
-            editor.ProcessInput(window.GetWindow(), dt);
             auto& state = editor.State();
+            const bool paused = !state.enabled && hud.MenuOpen(); // Esc menu: the world waits
+            state.gamePaused = paused;
+            editor.ProcessInput(window.GetWindow(), dt);
             playerInput.Update(window.GetWindow(), scene, gameCamera, dt,
-                !state.enabled && glfwGetWindowAttrib(window.GetWindow(), GLFW_FOCUSED));
-            if (!state.enabled || state.running || state.step) scene.Update(state.step ? 1.f / 60 : dt, !state.enabled);
+                !state.enabled && !paused && glfwGetWindowAttrib(window.GetWindow(), GLFW_FOCUSED));
+            if (paused) {}
+            else if (!state.enabled || state.running || state.step) scene.Update(state.step ? 1.f / 60 : dt, !state.enabled);
             else scene.UpdatePreview(dt);
             state.step = false;
             if (!state.enabled) gameCamera.setCameraPos(scene.player.GetEyePosition());

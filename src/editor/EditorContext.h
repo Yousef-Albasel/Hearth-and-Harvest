@@ -10,6 +10,7 @@ struct EditorState {
     bool enabled = false, running = false, step = false, resetLayout = false;
     bool viewportHovered = false, viewportFocused = false, viewportVisible = false;
     bool captureMouse = false, focusSelection = false, snap = false;
+    bool gamePaused = false; // the play HUD's pause menu is open: free the mouse, stop the game
     float moveSpeed = 12, sensitivity = 0.7f, snapDistance = .5f;
     SceneObject selection = SceneObject::NPC;
     TransformTool tool = TransformTool::Move;

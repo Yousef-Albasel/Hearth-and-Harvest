@@ -73,6 +73,8 @@ public:
     // the game says without the model (a grumble, a greeting, "Stop, thief!").
     float Relationship(const std::string& id) const { const auto it = relationship.find(id); return it == relationship.end() ? 0.0f : it->second; }
     void AdjustRelationship(const std::string& id, float delta);
+    void SetRelationship(const std::string& id, float value) { AdjustRelationship(id, value - Relationship(id)); }
+    void WriteState(Scene& scene) { SaveHour(scene); } // villagers' coins, goods and liking into village.db now (Save game)
     void ShowBubble(const std::string& id, const std::string& text, double seconds) { bubbles[id] = {text, Now() + seconds}; }
 
     VillageDB db;

@@ -5,6 +5,7 @@
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 // The HUD's link to the game: reads the scene and the dialogue each frame and hands plain views
 // to the drawing in GameHUD.cpp (which knows nothing of Scene, so tools/hud_preview.cpp can use it).
@@ -16,8 +17,13 @@ float EaseOut(float t) { t = std::clamp(t, 0.0f, 1.0f); return 1 - (1 - t) * (1 
 
 void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int height, bool visible) {
     const ui::InputFrame input = ui::TakeInput();
-    if (!visible || width <= 0 || height <= 0) { chatWasOpen = false; return; }
+    if (!visible || width <= 0 || height <= 0) { chatWasOpen = false; menuOpen = false; return; }
     BeginFrame(width, height, glfwGetTime());
+    // Esc while walking about opens the pause menu (in a conversation Esc leaves the talk instead).
+    bool justOpened = false;
+    if (!menuOpen && !scene.dialogue.IsOpen() && input.Pressed(GLFW_KEY_ESCAPE)) {
+        menuOpen = justOpened = true; menuChoice = 0; menuNote.clear(); mouseWasDown = true;
+    }
     DrawBubbles(scene, viewProjection);
     Status({scene.clock.Label(), scene.purse.money, scene.purse.seeds, scene.purse.crops,
             scene.dialogue.ModelReady() ? "" : scene.dialogue.ModelStatus()});
@@ -26,6 +32,21 @@ void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int
         TradeView trade{merchant ? merchant->GetTraits().name + "\u2019s Stall" : std::string("Market"), {}};
         for (const auto& d : scene.TradeDeals()) trade.deals.push_back({d.label, d.coins, d.possible});
         Trade(trade);
+    }
+    if (menuOpen) {
+        std::error_code ec;
+        const bool hasSave = std::filesystem::exists(Scene::savePath, ec);
+        switch (PauseMenu({menuNote, hasSave}, justOpened ? ui::InputFrame{} : input)) {
+        case MenuAction::Resume: menuOpen = false; break;
+        case MenuAction::Save: scene.SaveGame(menuNote); break;
+        case MenuAction::Load:
+            if (scene.LoadGame(menuNote)) { menuOpen = false; scene.interactionMessage = menuNote; scene.messageTimer = 4; }
+            break;
+        case MenuAction::Quit: glfwSetWindowShouldClose(window, GLFW_TRUE); break;
+        default: break;
+        }
+        EndFrame();
+        return;
     }
     if (scene.dialogue.IsOpen()) DrawChat(scene, input);
     else {

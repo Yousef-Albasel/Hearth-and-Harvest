@@ -44,11 +44,24 @@ public:
     void ThinkingBubble(glm::vec2 anchor);
     ui::TextField field;
 
+    // Esc while playing (and not talking): the game pauses under a menu. Draw handles it with the scene;
+    // the menu's own drawing is PauseMenu (also used by tools/hud_preview.cpp).
+    enum class MenuAction { None, Resume, Save, Load, Quit };
+    struct MenuView { std::string note; bool hasSave = false; }; // note: "Game saved (Day 3, 08:15)"
+    MenuAction PauseMenu(const MenuView& view, const ui::InputFrame& input);
+    bool MenuOpen() const { return menuOpen; }
+
 private:
     GLFWwindow* window = nullptr;
     ui::UiPainter painter;
     double now = 0;
     bool chatWasOpen = false;
+    bool menuOpen = false;
+    int menuChoice = 0;             // highlighted row
+    bool mouseWasDown = false;
+    glm::vec2 lastMouse{-1};
+    std::string menuNote;
+    double menuNoteAt = 0;
     float chatScroll = 0;           // pixels up from the newest line
     double chatOpenedAt = 0;
     struct SeenBubble { std::string text; double since = 0; };

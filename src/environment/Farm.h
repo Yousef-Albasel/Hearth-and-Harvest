@@ -58,6 +58,8 @@ public:
     );
 
     bool SetTile(int x, int z, TileType type);
+    // A saved game puts a tile back as it was: soil state and the crop on it (tile type changes included).
+    bool RestoreTile(int x, int z, TileType type, const CropState& crop);
 
     float GetHeightAt(float worldX, float worldZ) const;
     float GetGrassDensity(float worldX, float worldZ) const;

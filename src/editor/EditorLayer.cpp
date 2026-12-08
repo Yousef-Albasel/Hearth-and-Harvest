@@ -144,7 +144,7 @@ void EditorLayer::ProcessInput(GLFWwindow* window, float dt) {
             }
         }
     }
-    const bool captured = focused && (!state.enabled || state.captureMouse);
+    const bool captured = focused && (state.enabled ? state.captureMouse : !state.gamePaused);
     if (glfwGetInputMode(window, GLFW_CURSOR) != (captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL))
         glfwSetInputMode(window, GLFW_CURSOR, captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     double x, y; glfwGetCursorPos(window, &x, &y);

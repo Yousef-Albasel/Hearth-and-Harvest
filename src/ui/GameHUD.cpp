@@ -436,3 +436,77 @@ void GameHUD::ThinkingBubble(glm::vec2 anchor) {
     static const std::vector<std::string> none;
     DrawBubble(anchor, "", none, 0, 1, 0, true);
 }
+
+// Esc: the game stops under a small walnut panel. Up/Down (or W/S) and Enter, 1-4, or the mouse
+// pick a row; Esc again resumes. A note under the rows says what Save or Load did.
+GameHUD::MenuAction GameHUD::PauseMenu(const MenuView& view, const ui::InputFrame& input) {
+    struct Row { const char* label; MenuAction action; bool enabled; };
+    const Row rows[] = {{"Resume", MenuAction::Resume, true}, {"Save game", MenuAction::Save, true},
+                        {"Load last save", MenuAction::Load, view.hasSave}, {"Quit", MenuAction::Quit, true}};
+    const int count = int(std::size(rows));
+    const auto& body = painter.GetFont(FontId::Body);
+    const auto& titleFont = painter.GetFont(FontId::Title);
+    const auto& small = painter.GetFont(FontId::Small);
+    painter.Box({-4, -4}, {painter.Width() + 4.0f, painter.Height() + 4.0f}, 2, Rgb(10, 8, 6, .5f)); // dim the world
+    const float rowH = std::round(body.lineHeight + 20 * s), pad = 30 * s;
+    const float w = std::round(340 * s);
+    const float h = std::round(pad + titleFont.lineHeight + 20 * s + rowH * count + 16 * s + small.lineHeight * 2 + pad * .6f);
+    const glm::vec2 min{std::round((painter.Width() - w) * .5f), std::round((painter.Height() - h) * .45f)};
+    const glm::vec2 max = min + glm::vec2(w, h);
+    art::Frame(painter, min, max, 20 * s, s);
+    const float cx = (min.x + max.x) * .5f;
+    float y = min.y + pad;
+    const std::string title = "Paused";
+    const float titleW = painter.TextWidth(FontId::Title, title);
+    painter.Text(FontId::Title, {cx - titleW * .5f, y}, title, Rgb(244, 204, 132));
+    y += titleFont.lineHeight + 4 * s;
+    art::Divider(painter, cx - titleW, cx + titleW, y, s);
+    y += 16 * s;
+
+    // The mouse, in the painter's pixels (the framebuffer can be larger than the window).
+    int ww = 1, wh = 1;
+    glfwGetWindowSize(window, &ww, &wh);
+    double mx = -1, my = -1;
+    glfwGetCursorPos(window, &mx, &my);
+    const glm::vec2 mouse{float(mx) * painter.Width() / std::max(1, ww), float(my) * painter.Height() / std::max(1, wh)};
+    const bool mouseDown = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+    const bool clicked = mouseDown && !mouseWasDown;
+    mouseWasDown = mouseDown;
+    const bool moved = glm::length(mouse - lastMouse) > .5f;
+    lastMouse = mouse;
+
+    MenuAction picked = MenuAction::None;
+    auto step = [&](int dir) { do menuChoice = (menuChoice + dir + count) % count; while (!rows[menuChoice].enabled); };
+    if (!rows[menuChoice].enabled) step(1);
+    if (input.Pressed(GLFW_KEY_ESCAPE)) picked = MenuAction::Resume;
+    if (input.Pressed(GLFW_KEY_DOWN) || input.Pressed(GLFW_KEY_S)) step(1);
+    if (input.Pressed(GLFW_KEY_UP) || input.Pressed(GLFW_KEY_W)) step(-1);
+    if (input.Pressed(GLFW_KEY_ENTER) || input.Pressed(GLFW_KEY_KP_ENTER) || input.Pressed(GLFW_KEY_SPACE)) picked = rows[menuChoice].action;
+    for (int i = 0; i < count; ++i) if (input.Pressed(GLFW_KEY_1 + i) && rows[i].enabled) picked = rows[i].action;
+
+    const glm::vec2 listMin{min.x + pad * .7f, y}, listMax{max.x - pad * .7f, y + rowH * count};
+    for (int i = 0; i < count; ++i) {
+        const glm::vec2 a{listMin.x, y}, b{listMax.x, y + rowH - 4 * s};
+        const bool hover = mouse.x >= a.x && mouse.x <= b.x && mouse.y >= a.y && mouse.y <= b.y;
+        if (hover && rows[i].enabled && (moved || clicked)) menuChoice = i; // the mouse picks only when it moves
+        if (hover && clicked && rows[i].enabled) picked = rows[i].action;
+        const bool selected = i == menuChoice;
+        const float alpha = rows[i].enabled ? 1 : .35f;
+        if (selected) painter.Box(a, b, 8 * s, Rgb(214, 162, 88, .32f), Rgb(170, 120, 60, .32f));
+        else painter.Box(a, b, 8 * s, Rgb(40, 24, 14, .55f));
+        const std::string digit = std::to_string(i + 1);
+        const float capW = KeyCap({a.x + 12 * s, (a.y + b.y) * .5f - (small.lineHeight + 3 * s) * .5f - s}, digit, .85f * alpha);
+        painter.Text(FontId::Body, {a.x + 26 * s + capW, (a.y + b.y) * .5f - body.lineHeight * .5f + s}, rows[i].label,
+            Fade(selected ? Rgb(255, 236, 196) : Cream, alpha));
+        y += rowH;
+    }
+    y += 10 * s;
+    if (!view.note.empty()) {
+        const auto& lines = Wrapped(FontId::Small, view.note, w - pad * 1.4f);
+        for (const auto& line : lines) {
+            painter.Text(FontId::Small, {cx - painter.TextWidth(FontId::Small, line) * .5f, y}, line, Muted);
+            y += small.lineHeight;
+        }
+    }
+    return picked;
+}

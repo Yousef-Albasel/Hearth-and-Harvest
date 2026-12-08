@@ -44,6 +44,13 @@ public:
     world::WorldQuery ObserveWorld() const;
     world::Result SaveWorld(const std::filesystem::path& path);
     world::Result LoadWorld(const std::filesystem::path& path);
+    // The player's saved game (src/scene/GameSave.cpp): the clock, the player and purse, every villager's
+    // place, coins, goods, needs and liking, the farm's soil and crops, and a request in progress.
+    // The village layout comes from assets/world/village.json each start, so it isn't in the file.
+    // Saved only when the player picks Save in the Esc menu; loaded at start when the file exists.
+    static inline std::filesystem::path savePath = "../saves/game-save.json";
+    bool SaveGame(std::string& message);
+    bool LoadGame(std::string& message);
     bool PaintFarmTile(int x, int z, bool add);
     bool SetTileBlocked(int x, int z, bool blocked);
     std::string AddLabel(const std::string& name, glm::vec3 center);

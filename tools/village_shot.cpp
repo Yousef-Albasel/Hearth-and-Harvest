@@ -180,6 +180,7 @@ int main(int argc, char** argv) {
         std::error_code ec;
         std::filesystem::copy_file("../saves/village.db", "../saves/village-shot.db", std::filesystem::copy_options::overwrite_existing, ec);
         ai::Dialogue::databasePath = "../saves/village-shot.db";
+        Scene::savePath = "../saves/village-shot-save.json"; // never the player's saved game
         Scene scene; scene.Init();
         Renderer renderer; renderer.Init();
         scene.clock.minutesPerDay = 2;
@@ -292,6 +293,26 @@ int main(int argc, char** argv) {
                 if (mode == "talk") for (const auto& l : scene.dialogue.Lines()) std::printf("   %s %s\n", l.fromPlayer ? ">" : "<", l.text.c_str());
                 std::printf("perf %s: %.0f fps over %.0f s, %d player lines\n", mode.c_str(), frame.size() / seconds, seconds, said);
                 stats("frame", frame); stats("update", update); stats("  dialogue", dlg); stats("render+gpu", render); stats("frame (model busy)", busyFrame);
+            }
+            else if (cmd == "savegame" || cmd == "loadgame") {
+                std::string note;
+                const bool ok = cmd == "savegame" ? scene.SaveGame(note) : scene.LoadGame(note);
+                std::printf("%s: %s (%s)\n", cmd.c_str(), ok ? "ok" : "FAILED", note.c_str());
+            }
+            else if (cmd == "state") { // state: clock, purse, farm soil and every villager, one line each
+                std::map<int, int> soil; int stages = 0;
+                const auto& t = scene.farm.GetTerrain();
+                for (int z = 0; z < t.GetNumTiles(); ++z) for (int x = 0; x < t.GetNumTiles(); ++x) {
+                    const Tile* tile = t.GetTile(x, z);
+                    if (tile && tile->IsFarm()) { ++soil[int(tile->type)]; stages += tile->crop.growthStage; }
+                }
+                std::printf("state %s | player (%.1f, %.1f) coins %d seeds %d crops %d | soil", scene.clock.Label().c_str(),
+                    scene.player.GetPosition().x, scene.player.GetPosition().z, scene.purse.money, scene.purse.seeds, scene.purse.crops);
+                for (const auto& [type, n] : soil) std::printf(" t%d:%d", type, n);
+                std::printf(" stages %d | quest %d %s\n", stages, int(scene.quest.state), scene.quest.npcId.c_str());
+                for (auto& n : scene.npcs) std::printf("   %-6s (%.1f, %.1f) coins %d seeds %d crops %d barn %d hunger %.2f liking %.2f\n",
+                    n->GetTraits().name.c_str(), n->GetPosition().x, n->GetPosition().z, n->GetTraits().money, n->GetTraits().seeds,
+                    n->GetTraits().numCrops, n->GetStoredCrops(), n->GetNeeds().value[NeedHunger], scene.dialogue.Relationship(n->GetId()));
             }
             else if (cmd == "daytest") { float h = 24; unsigned seed = 1; in >> h >> seed; DayTest(scene, h, seed); }
             else if (cmd == "purse") { in >> scene.purse.money >> scene.purse.seeds >> scene.purse.crops; }

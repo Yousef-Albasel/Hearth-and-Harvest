@@ -372,6 +372,15 @@ bool Farm::SetTile(int x, int z, TileType type)
     CropsChanged(); foliageDirty=true;
     return true;
 }
+bool Farm::RestoreTile(int x, int z, TileType type, const CropState& crop)
+{
+    const auto* tile=terrain.GetTile(x,z);
+    if(!tile || tile->type==TileType::Blocked || type==TileType::Blocked) return false;
+    if(tile->type!=type && !terrain.SetTile(x,z,type)) return false;
+    terrain.GetTile(x,z)->crop=crop;
+    CropsChanged(); foliageDirty=true;
+    return true;
+}
 bool Farm::SetTraversalCost(int x, int z, float cost) {
     auto* tile=terrain.GetTile(x,z);
     if(!tile || !std::isfinite(cost) || cost<.1f || cost>1000 || tile->traversalCost==cost) return false;

@@ -1,6 +1,6 @@
 // Draws the play HUD (ui/GameHUD) with sample data in a hidden window and saves PNGs, so the
 // chat panel and speech bubbles can be checked without launching the game.
-// Run from build: bin\Debug\hud-preview.exe  ->  hud-chat.png, hud-explore.png, hud-1080p.png
+// Run from build: bin\Debug\hud-preview.exe  ->  hud-chat.png, hud-explore.png, hud-1080p.png, hud-menu.png
 #include "Vendor/Window.h"
 #include "ui/GameHUD.h"
 #include <algorithm>
@@ -72,7 +72,7 @@ void Scenery(int w, int h) {
     glDisable(GL_SCISSOR_TEST);
 }
 
-void Shoot(GameHUD& hud, int w, int h, const char* path, bool chat, bool replying = false) {
+void Shoot(GameHUD& hud, int w, int h, const char* path, bool chat, bool replying = false, bool menu = false) {
     Target target(w, h);
     glViewport(0, 0, w, h);
     static std::vector<ai::ChatLine> lines = {
@@ -100,6 +100,7 @@ void Shoot(GameHUD& hud, int w, int h, const char* path, bool chat, bool replyin
                                                    {"Buy 1 seed", -2, true}, {"Buy 5 seeds", -10, false}}});
             hud.Hint("[E] Talk to Bram");
         }
+        if (menu) hud.PauseMenu({"Game saved (Day 3, 08:15)", true}, {});
         hud.EndFrame();
     }
     std::vector<unsigned char> pixels(size_t(w) * h * 4);
@@ -120,6 +121,8 @@ int main() {
         Shoot(fresh, 1440, 900, "hud-explore.png", false);
         GameHUD big; big.Init(window.GetWindow());
         Shoot(big, 1920, 1080, "hud-1080p.png", true, true);
+        GameHUD paused; paused.Init(window.GetWindow());
+        Shoot(paused, 1440, 900, "hud-menu.png", false, false, true);
     }
     glfwTerminate();
     return 0;
