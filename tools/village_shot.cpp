@@ -26,6 +26,9 @@
 #include <exception>
 #include <chrono>
 #include <thread>
+#include <map>
+#include <random>
+#include <cmath>
 
 namespace {
 unsigned Crc(const unsigned char* data, size_t n, unsigned crc = 0xFFFFFFFFu) {
@@ -67,6 +70,94 @@ void Report(Scene& scene) {
             n.GetTraits().name.c_str(), n.CurrentJobText().c_str(), v[0], v[1], v[2], v[3], n.GetTraits().money,
             scene.dialogue.Relationship(n.GetId()), n.GetPlanNote().c_str());
     }
+}
+// daytest <game hours> [seed]: a day in the village with the player asking villagers for things every half
+// hour (go somewhere, walk along, stop, coins, seeds, a sale), the player strolling around the plaza. Checks
+// that each request is carried out, and counts every job that fails (no path, stuck) for anyone.
+void DayTest(Scene& scene, float hours, unsigned seed) {
+    std::mt19937 rng(seed);
+    auto roll = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
+    struct Ask { std::string npc, what; double at; bool done = false, failed = false; std::string note; float worst = 0; };
+    std::vector<Ask> asks;
+    std::map<std::string, int> fails;           // "Visit failed: no path" -> count
+    std::map<std::string, std::string> lastResult;
+    std::map<std::string, double> errandSince;
+    const double start = scene.clock.totalHours, end = start + hours;
+    double nextAsk = start + .25;
+    float angle = 0;
+    int frames = 0;
+    const char* places[] = {"tavern", "market", "plaza", "home", "field", "barn"};
+    while (scene.clock.totalHours < end) {
+        // The player walks slowly around the plaza.
+        angle += .05f * .15f;
+        scene.player.SetPosition({std::cos(angle) * 9, 0, std::sin(angle) * 9});
+        scene.Update(.05f, false);
+        ++frames;
+        const double now = scene.clock.totalHours;
+        for (auto& np : scene.npcs) {
+            auto& n = *np;
+            const std::string& r = n.GetLastJobResult();
+            if (r != lastResult[n.GetId()]) {
+                lastResult[n.GetId()] = r;
+                if (r.find("failed") != std::string::npos) ++fails[r];
+            }
+            if (n.OnErrand()) { if (!errandSince.count(n.GetId())) errandSince[n.GetId()] = now; }
+            else errandSince.erase(n.GetId());
+        }
+        // Check the open requests.
+        for (auto& a : asks) {
+            if (a.done || a.failed) continue;
+            NPC* n = scene.FindNPC(a.npc);
+            if (!n) { a.failed = true; a.note = "villager gone"; continue; }
+            if (a.what.rfind("go_to", 0) == 0) {
+                const Job* doing = n->CurrentActivity();
+                if (doing && doing->label.find("agreed in conversation") != std::string::npos) { a.done = true; a.note = "arrived after " + std::to_string(int((now - a.at) * 60)) + " min"; }
+                else if (n->GetLastJobResult().find("failed") != std::string::npos && !n->OnErrand()) { a.failed = true; a.note = n->GetLastJobResult(); }
+                else if (now - a.at > 2.5) { a.failed = true; a.note = "not there after 2.5 h: " + n->CurrentJobText(); }
+            } else if (a.what == "follow") {
+                const float d = glm::length(glm::vec2(n->GetPosition().x - scene.player.GetPosition().x, n->GetPosition().z - scene.player.GetPosition().z));
+                if (now - a.at > .1) a.worst = std::max(a.worst, d);
+                if (scene.followerId != a.npc) { a.done = a.worst < 12; a.failed = !a.done; a.note = "followed for " + std::to_string(int((now - a.at) * 60)) + " min, farthest " + std::to_string(int(a.worst)) + " m"; }
+            }
+        }
+        if (now < nextAsk) continue;
+        nextAsk = now + .5;
+        std::vector<NPC*> awake;
+        for (auto& n : scene.npcs) if (!n->IsHidden() && !n->GetTraits().IsMerchant()) awake.push_back(n.get());
+        if (awake.empty()) continue;
+        NPC& n = *awake[size_t(roll(0, int(awake.size()) - 1))];
+        ai::NpcAction act;
+        std::string said, what;
+        switch (roll(0, 5)) {
+        case 0: case 1: { const char* p = places[roll(0, 5)]; act.action = "go_to"; act.target = p; said = std::string("go to the ") + p; what = "go_to " + std::string(p); break; }
+        case 2: // only someone close enough to talk to
+            if (glm::length(glm::vec2(n.GetPosition().x - scene.player.GetPosition().x, n.GetPosition().z - scene.player.GetPosition().z)) > 15) continue;
+            act.action = "follow_player"; said = "come with me"; what = "follow"; break;
+        case 3: act.action = "give"; act.target = roll(0, 1) ? "coins" : "seeds"; act.amount = roll(1, 3); said = "give me some " + act.target; what = "give " + act.target; break;
+        case 4: act.action = "sell"; act.target = "seeds"; act.amount = 2; said = "sell me 2 seeds"; what = "sell seeds"; break;
+        default:
+            if (!scene.followerId.empty()) { NPC* f = scene.FindNPC(scene.followerId); if (f) { scene.dialogue.requestedActions.push_back({f->GetId(), {"stop", "", 0}, "", "stop following me"}); std::printf("%s  %s: stop\n", scene.clock.Label().c_str(), f->GetTraits().name.c_str()); } }
+            continue;
+        }
+        ai::CheckAction(said, act);
+        if ((n.GetTraits().IsKeeper()) && (what == "go_to field" || what == "go_to barn")) continue;
+        scene.dialogue.requestedActions.push_back({n.GetId(), act, "", said});
+        if (what == "sell seeds") scene.dialogue.requestedActions.push_back({n.GetId(), {"say_only", "", 0}, "", "yes deal"});
+        asks.push_back({n.GetId(), what, now});
+        std::printf("%s  %s: %s\n", scene.clock.Label().c_str(), n.GetTraits().name.c_str(), what.c_str());
+    }
+    std::printf("\n==== day test: %.1f game hours, %d frames\n", hours, frames);
+    int ok = 0, bad = 0;
+    for (const auto& a : asks) {
+        const NPC* n = scene.FindNPC(a.npc);
+        const char* state = a.failed ? "FAIL" : a.done ? "ok  " : "open";
+        if (a.what.rfind("go_to", 0) == 0 || a.what == "follow") { a.failed ? ++bad : ++ok; std::printf("%s %-6s %-14s %s\n", state, n ? n->GetTraits().name.c_str() : "?", a.what.c_str(), a.note.c_str()); }
+    }
+    std::printf("requests: %d carried out, %d failed\n", ok, bad);
+    for (const auto& [id, since] : errandSince) if (scene.clock.totalHours - since > 3) { NPC* n = scene.FindNPC(id); std::printf("STUCK errand: %s (%s) for %.1f h: %s / %s\n", id.c_str(), n ? n->GetTraits().name.c_str() : "?", scene.clock.totalHours - since, n ? n->errand.c_str() : "", n ? n->CurrentJobText().c_str() : ""); }
+    std::printf("failed jobs (everyone, all day):\n");
+    for (const auto& [why, count] : fails) std::printf("  %3d  %s\n", count, why.c_str());
+    std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds, scene.purse.crops);
 }
 }
 
@@ -157,6 +248,7 @@ int main(int argc, char** argv) {
                 std::string name; in >> name;
                 for (auto& n : scene.npcs) if (n->GetTraits().name == name) scene.StartQuest(*n);
             }
+            else if (cmd == "daytest") { float h = 24; unsigned seed = 1; in >> h >> seed; DayTest(scene, h, seed); }
             else if (cmd == "purse") { in >> scene.purse.money >> scene.purse.seeds >> scene.purse.crops; }
             else if (cmd == "agree") { // agree <name> <action> <target> <amount> [player's words]: a reply to the player
                 std::string name, said; ai::NpcAction a; in >> name >> a.action >> a.target >> a.amount;

@@ -64,6 +64,7 @@ public:
     // Where villagers' memories live. Test tools point this at a scratch file before Scene::Init.
     static inline std::string databasePath = "../saves/village.db";
     std::string ChatPartner(const std::string& id) const; // the neighbour this villager is chatting with, or ""
+    void LeaveChat(Scene& scene, const std::string& id);   // a villager with an errand walks off (a pair ends the chat)
 
     // For the rest of the game (src/scene/VillageEvents.cpp): how a villager feels about the player,
     // -1..1 (saved with the villager's state), deeds that change it, and a speech bubble for a line

@@ -263,6 +263,7 @@ bool NPC::ReadyToPlan(float dt) {
     planTimer -= dt;
     if (planTimer > 0) return false;
     planTimer = 1.0f; // re-check the field once a second while idle
+    errand.clear(); // whatever was asked of them is done; back to their own day
     return true;
 }
 

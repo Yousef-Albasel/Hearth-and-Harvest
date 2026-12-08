@@ -371,6 +371,7 @@ bool Scene::SendTo(NPC& npc, const std::string& target) {
     job.label = "Go to the " + target + " (agreed in conversation)";
     std::vector<Job> jobs{job};
     npc.ClearJobs();
+    dialogue.LeaveChat(*this, npc.GetId());
     DressJobs(npc, jobs);
     for (const auto& j : jobs) npc.QueueJob(j);
     if (seat >= 0) seatOwners[seat] = npc.GetId();
@@ -487,6 +488,7 @@ void Scene::CarryOutActions() {
             followerId = npc->GetId();
             followUntil = clock.totalHours + .5 + std::max(0.0f, dialogue.Relationship(npc->GetId()));
             npc->ClearJobs();
+            dialogue.LeaveChat(*this, npc->GetId());
             npc->errand = "walk with the traveller";
             npc->SetPlanNote("agreed in conversation: walk with the traveller");
             Log(name + " walks with you for a while");

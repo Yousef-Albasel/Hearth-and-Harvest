@@ -56,6 +56,7 @@ void Scene::StartQuest(NPC& npc) {
     quest.state = Quest::Walking;
     quest.until = clock.totalHours + kWalkFor;
     npc.ClearJobs();
+    dialogue.LeaveChat(*this, npc.GetId());
     npc.errand = "ask the traveller for help";
     npc.SetPlanNote("wants " + Count(quest.amount, quest.good) + " from the traveller");
     Log(npc.GetTraits().name + " comes to ask you for " + Count(quest.amount, quest.good));

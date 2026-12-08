@@ -228,6 +228,16 @@ void Dialogue::OnChatEvent(Scene& scene, const LlmEvent& e) {
     chat.turnReadyAt = Now() + .5 + .03 * double(said.size()); // let the bubble be read first
 }
 
+void Dialogue::LeaveChat(Scene& scene, const std::string& id) {
+    if (!chatting || !chat.Has(id)) return;
+    if (chat.members.size() <= 2 || chat.members[0] == id) { EndChat(scene, true); return; }
+    if (chat.Speaker() == id && chat.request) { llm.Cancel(chat.request); chat.request = 0; chat.raw.clear(); }
+    const auto it = std::find(chat.members.begin(), chat.members.end(), id);
+    if (int(it - chat.members.begin()) < chat.turn) --chat.turn; // the others keep their place in the order
+    chat.members.erase(it);
+    bubbles.erase(id);
+}
+
 void Dialogue::EndChat(Scene& scene, bool remember) {
     if (chat.request) { llm.Cancel(chat.request); chat.request = 0; }
     chatting = false;
