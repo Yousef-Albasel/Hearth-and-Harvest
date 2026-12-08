@@ -10,7 +10,9 @@
 // Villagers talking to each other. Two neighbours standing (or sitting) close together, neither walking,
 // start a chat: A opens, B answers, A closes. Anyone who stops close by before the close joins in and
 // answers in turn (at most four), so a group at the plaza talks one line at a time. Each line is a normal villager reply (same persona
-// prompt, same JSON) streamed into a speech bubble. A brings up the most important thing on its mind from
+// prompt, same JSON) streamed into a speech bubble, spoken to one neighbour: A talks to B, everyone after
+// answers whoever spoke last, and the prompt names the others as listening (the small model was only
+// trained on two-villager chats, so a group turn is shown to it in that same shape). A brings up the most important thing on its mind from
 // the last three days; B keeps it as a "heard" memory and may pass it on later, a little less important
 // each time. A "report" said within earshot is overheard by everyone close by.
 namespace ai {
@@ -52,15 +54,34 @@ static bool FindNews(VillageDB& db, const std::set<std::string>& told, const std
 
 std::string Dialogue::ChatPartner(const std::string& id) const {
     if (!chatting || !chat.Has(id)) return "";
-    // Everyone faces whoever is speaking; the speaker faces the one who opened (or the first to answer).
+    // Everyone faces whoever is speaking; the speaker faces the one it answers.
     const std::string& speaker = chat.Speaker();
     if (speaker != id) return speaker;
-    return id == chat.members[0] ? chat.members[1] : chat.members[0];
+    return chat.Addressee(id);
 }
 
-static std::string Names(Scene& scene, const std::vector<std::string>& ids, const std::string& except) {
+static std::string NameOf(Scene& scene, const std::string& id) {
+    const NPC* n = scene.FindNPC(id);
+    return n ? n->GetTraits().name : std::string("Someone");
+}
+
+// The model sometimes writes a line as someone else ("Edda: ...") or starts with its own name. Drop that label.
+static std::string DropSpeakerLabel(Scene& scene, const std::vector<std::string>& members, std::string said) {
+    for (const auto& id : members) {
+        const std::string label = NameOf(scene, id) + ":";
+        if (said.rfind(label, 0) == 0) {
+            said.erase(0, label.size());
+            said.erase(0, said.find_first_not_of(" \t\""));
+            break;
+        }
+    }
+    return said;
+}
+
+static std::string Names(Scene& scene, const std::vector<std::string>& ids, const std::string& except,
+                         const std::string& except2 = "") {
     std::vector<std::string> names;
-    for (const auto& id : ids) if (id != except) if (const NPC* n = scene.FindNPC(id)) names.push_back(n->GetTraits().name);
+    for (const auto& id : ids) if (id != except && id != except2) if (const NPC* n = scene.FindNPC(id)) names.push_back(n->GetTraits().name);
     std::string s;
     for (size_t i = 0; i < names.size(); ++i) s += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
     return s;
@@ -120,6 +141,7 @@ void Dialogue::UpdateChatter(Scene& scene) {
 void Dialogue::StartChat(Scene& scene, NPC& a, NPC& b) {
     chat = Chat{};
     chat.members = {a.GetId(), b.GetId()};
+    chat.joinedAt = {{a.GetId(), 0}, {b.GetId(), 0}};
     chat.startedAt = chat.turnReadyAt = Now();
     chat.hasNews = FindNews(db, told, a.GetId(), b.GetId(), scene.clock.totalHours, chat.news);
     NeighbourInput in;
@@ -136,6 +158,7 @@ void Dialogue::StartChat(Scene& scene, NPC& a, NPC& b) {
 
 void Dialogue::JoinChat(Scene& scene, NPC& npc) {
     chat.members.push_back(npc.GetId());
+    chat.joinedAt[npc.GetId()] = chat.lines.size();
     for (const auto& id : chat.members) if (id != npc.GetId()) pairChattedAt[PairKey(id, npc.GetId())] = scene.clock.totalHours;
     scene.Log(npc.GetTraits().name + " joins the chat with " + Names(scene, chat.members, npc.GetId()));
 }
@@ -145,31 +168,35 @@ void Dialogue::SubmitChatTurn(Scene& scene) {
     NPC* speaker = scene.FindNPC(speakerId);
     if (!speaker) { EndChat(scene, false); return; }
     std::vector<ChatMessage> messages;
-    if (speakerId == chat.members[0]) {
+    if (speakerId == chat.members[0] && chat.members.size() == 2) {
+        // Just the two of them: the opener's own prompt, kept as sent so its cache slot is reused.
         messages = chat.openerPrompt;
         if (chat.Closing()) {
-            // The opener's own first line, then everything the others said since.
             nlohmann::json j = {{"say", chat.lines[0].second}, {"action", "say_only"}, {"target", ""}, {"amount", 0}};
             messages.push_back({"assistant", j.dump()});
-            std::string heard;
-            for (size_t i = 1; i < chat.lines.size(); ++i) {
-                const NPC* who = scene.FindNPC(chat.lines[i].first);
-                heard += (i > 1 ? "\n" : "") + (who ? who->GetTraits().name : std::string("Someone")) + ": " + chat.lines[i].second;
-            }
-            messages.push_back({"user", heard});
+            messages.push_back({"user", NameOf(scene, chat.lines.back().first) + ": " + chat.lines.back().second});
         }
     } else {
-        // Someone answering: told who is there and what was said so far.
-        const NPC* opener = scene.FindNPC(chat.members[0]);
+        // One neighbour addressed (whoever spoke last), the rest listening, earlier lines as context.
+        const std::string toId = chat.Addressee(speakerId);
+        const NPC* to = scene.FindNPC(toId);
         NeighbourInput in;
         in.facts = WorldFacts(scene, *speaker);
-        in.other = Names(scene, chat.members, speakerId);
-        in.otherRole = chat.members.size() > 2 ? "neighbours" : opener ? RoleOf(opener->GetTraits()) : "a neighbour";
-        for (const auto& m : db.MemoriesAbout(speakerId, chat.members[0], 3)) in.about.push_back(m.text);
-        for (const auto& [id, said] : chat.lines) {
-            const NPC* who = scene.FindNPC(id);
-            in.heard.push_back((who ? who->GetTraits().name : std::string("Someone")) + ": " + said);
+        in.other = NameOf(scene, toId);
+        in.otherRole = to ? RoleOf(to->GetTraits()) : "a neighbour";
+        in.listening = Names(scene, chat.members, speakerId, toId);
+        for (const auto& m : db.MemoriesAbout(speakerId, toId, 3)) in.about.push_back(m.text);
+        if (chat.lines.empty() && chat.hasNews) in.news = chat.news.text; // the opener, when someone joined before it spoke
+        // What the speaker heard: from the line before it walked up (it caught the end of that one).
+        const auto joined = chat.joinedAt.find(speakerId);
+        size_t from = joined == chat.joinedAt.end() || joined->second == 0 ? 0 : joined->second - 1;
+        size_t answered = chat.lines.size();
+        if (!chat.lines.empty() && chat.lines.back().first == toId) answered = chat.lines.size() - 1;
+        for (size_t i = from; i < answered; ++i) {
+            const auto& [id, said] = chat.lines[i];
+            in.heard.push_back((id == speakerId ? std::string("You") : NameOf(scene, id)) + ": " + said);
         }
+        if (answered < chat.lines.size()) in.opening = chat.lines.back().second;
         messages = {{"system", SystemPrompt(scene, *speaker)}, {"user", NeighbourPrompt(in)}};
     }
     LlmRequest r;
@@ -189,7 +216,7 @@ void Dialogue::OnChatEvent(Scene& scene, const LlmEvent& e) {
     const std::string name = speaker->GetTraits().name;
     if (e.kind == LlmEvent::Token) {
         chat.raw += e.text;
-        const std::string say = PartialSay(chat.raw);
+        const std::string say = DropSpeakerLabel(scene, chat.members, PartialSay(chat.raw));
         if (BreaksCharacter(say)) { scene.Log("Neighbour chat broke character: " + say); EndChat(scene, true); return; }
         if (say.size() >= 12) bubbles[speakerId] = {CleanReply(say, name, false), Now() + 30};
         return;
@@ -199,15 +226,17 @@ void Dialogue::OnChatEvent(Scene& scene, const LlmEvent& e) {
     std::string raw;
     NpcAction action;
     if (!ParseReply(chat.raw, raw, action)) { raw = PartialSay(chat.raw); action = {}; }
-    const std::string said = CleanReply(raw, name, e.truncated);
+    const std::string said = DropSpeakerLabel(scene, chat.members, CleanReply(raw, name, e.truncated));
     if (said.empty() || BreaksCharacter(said)) { bubbles.erase(speakerId); EndChat(scene, true); return; }
+    const std::string toId = chat.Addressee(speakerId);
     chat.lines.push_back({speakerId, said});
     bubbles[speakerId] = {said, Now() + 3.5 + .06 * double(said.size())};
-    scene.Log(name + " (to " + Names(scene, chat.members, speakerId) + "): " + said);
+    const std::string listening = Names(scene, chat.members, speakerId, toId);
+    scene.Log(name + " (to " + NameOf(scene, toId) + (listening.empty() ? "" : ", " + listening + " listening") + "): " + said);
     if (action.action != "say_only") {
         db.LogAction(scene.clock.totalHours, speakerId, action.action,
                      action.target + (action.amount ? " x" + std::to_string(action.amount) : ""), "said in a chat with a neighbour");
-        requestedActions.push_back({speakerId, action, ChatPartner(speakerId)});
+        requestedActions.push_back({speakerId, action, toId});
         if (action.action == "report") {
             // Said out loud: everyone close by overhears it.
             for (const auto& other : scene.npcs) {
@@ -262,7 +291,8 @@ void Dialogue::EndChat(Scene& scene, bool remember) {
             transcript += std::string(transcript.empty() ? "" : "; ") + (who == id ? "you" : n ? n->GetTraits().name : "someone") +
                           " said \"" + Clip(said, 140) + "\"";
         }
-        const bool heardNews = chat.hasNews && id != chat.members[0];
+        const auto joined = chat.joinedAt.find(id);
+        const bool heardNews = chat.hasNews && id != chat.members[0] && (joined == chat.joinedAt.end() || joined->second == 0);
         m.type = heardNews ? MemoryType::Heard : MemoryType::Talk;
         m.importance = heardNews ? std::max(2, chat.news.importance - 1) : 2;
         m.text = day + ": you chatted with " + Names(scene, chat.members, id) + ". " + transcript;
