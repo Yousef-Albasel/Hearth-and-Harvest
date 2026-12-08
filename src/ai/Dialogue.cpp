@@ -127,6 +127,7 @@ void Dialogue::Open(Scene& scene, NPC& npc) {
     bubbles.erase(npc.GetId());
     npcId = npc.GetId();
     lines.clear(); history.clear(); shownMemories.clear(); reply.clear(); pendingPlayerText.clear();
+    toldVillager.clear(); settledThisTurn = false;
     history.push_back({"system", SystemPrompt(scene, npc)});
     const float r = relationship[npcId];
     lines.push_back({false, std::string(r > .2f ? "(" + npc.GetTraits().name + " smiles, glad to see you.)"
@@ -182,7 +183,15 @@ bool Dialogue::Send(Scene& scene, const std::string& rawText) {
     NPC* npc = scene.FindNPC(npcId);
     if (!npc) { Close(scene); return false; }
     text = Clip(text, 400);
+    // The villager's last words (not a "(...)" note): a "yes" may answer "did you bring my pumpkins?".
+    std::string lastAsked;
+    for (auto it = lines.rbegin(); it != lines.rend(); ++it)
+        if (!it->fromPlayer && !it->text.empty() && it->text[0] != '(') { lastAsked = it->text; break; }
     lines.push_back({true, text});
+    // A request handed in through the talk: the goods change hands before the villager answers, and the
+    // villager is told so (or told the player doesn't carry them after all).
+    const std::string handIn = scene.QuestHandIn(*npc, text, lastAsked, settledThisTurn);
+    if (!handIn.empty()) TellVillager(handIn);
     pendingPlayerText = text;
     pendingQuery = ExpandQuery(scene, text);
     reply.clear();
@@ -206,33 +215,45 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
     const double now = scene.clock.totalHours;
     std::string content;
     const bool first = history.size() == 1;
+    // Memories of the traveller apart from the rest (chats with neighbours, things seen or heard), so the
+    // villager never quotes to the player what it once said to another villager.
+    std::string withPlayer, elsewhere;
+    const auto sortMemory = [&](const Memory& m) { (m.about == "player" ? withPlayer : elsewhere) += "- " + m.text + "\n"; };
     if (first) {
-        // First turn: live facts, earlier talks with the player, and what else fits.
+        // First turn: live facts, the request this villager waits on, earlier talks with the player, and what else fits.
         content = "[" + WorldFacts(scene, *npc) + "\n" + FeelingLine(Relationship(npcId)) + "\n";
+        if (const std::string request = scene.QuestFacts(*npc); !request.empty()) content += request + "\n";
         const auto talks = db.RecentTalks(npcId, 3);
         std::vector<long long> exclude;
-        if (talks.empty()) content += "You have never spoken with this traveller before.\n";
-        else {
-            content += "Your earlier talks with this traveller (the person in front of you; speak to them as 'you'):\n";
-            for (const auto& m : talks) { content += "- " + m.text + "\n"; exclude.push_back(m.id); }
-        }
+        for (const auto& m : talks) exclude.push_back(m.id);
         const auto recalled = db.Recall(npcId, pendingQuery, 3, now, exclude, queryEmbedding);
-        if (!recalled.empty()) {
-            content += "Other things you remember:\n";
-            for (const auto& m : recalled) { content += "- " + m.text + "\n"; exclude.push_back(m.id); }
+        for (const auto& m : recalled) if (m.about == "player") sortMemory(m);
+        if (talks.empty() && withPlayer.empty()) content += "You have never spoken with this traveller before.\n";
+        else {
+            content += "Your earlier talks and dealings with this traveller (the person in front of you; speak to them as 'you'):\n";
+            for (const auto& m : talks) content += "- " + m.text + "\n";
+            content += withPlayer;
         }
+        for (const auto& m : recalled) { if (m.about != "player") sortMemory(m); exclude.push_back(m.id); }
+        if (!elsewhere.empty())
+            content += "Other things you remember from village life (the traveller was not there; never say you told them these):\n" + elsewhere;
         shownMemories = exclude;
         content += "]\n";
     } else {
         // Later turns: only memories the new words call up, so the cached prompt keeps growing.
-        std::string recalled;
         for (const auto& m : db.Recall(npcId, pendingQuery, 2, now, shownMemories, queryEmbedding)) {
             if (!m.matched) continue;
-            recalled += "- " + m.text + "\n";
+            sortMemory(m);
             shownMemories.push_back(m.id);
         }
-        if (!recalled.empty()) content = "[You recall:\n" + recalled + "]\n";
+        if (!withPlayer.empty() || !elsewhere.empty()) {
+            content = "[";
+            if (!withPlayer.empty()) content += "You recall from your talks with the traveller:\n" + withPlayer;
+            if (!elsewhere.empty()) content += "You recall from village life (not said to or by the traveller):\n" + elsewhere;
+            content += "]\n";
+        }
     }
+    if (!toldVillager.empty()) { content += "[" + toldVillager + "]\n"; toldVillager.clear(); }
     content += "Traveller: " + text;
     history.push_back({"user", content});
 
@@ -400,6 +421,12 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     }
     if (!lines.empty()) lines.back().text = said;
     CheckAction(pendingPlayerText, action);
+    // A request was just handed in and paid for by the game: the villager owes nothing more.
+    if (settledThisTurn && (action.action == "give" || action.action == "sell" || action.action == "buy")) {
+        scene.Log(name + " action " + action.action + " dropped: the request was just settled");
+        action = {};
+    }
+    settledThisTurn = false;
     // A villager who can't stand the player does nothing they ask (stopping still works).
     const bool asked = action.action == "go_to" || action.action == "follow_player" || action.action == "give" ||
                        action.action == "sell" || action.action == "buy";
