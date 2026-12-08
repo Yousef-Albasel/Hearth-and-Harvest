@@ -280,6 +280,7 @@ void Scene::Init() {
     marketTiles.clear(); marketLooks=village.marketLooks;
     for(const auto& spot:marketSpots) marketTiles.push_back(walkable(spot));
     tavernSeats=village.tavernSeats;
+    tavern=village.tavern; tavernDoor=village.tavernDoor;
     seatOwners.assign(tavernSeats.size(), {});
     size_t farmer=0;
     for(size_t i=0;i<npcs.size();++i) {
@@ -461,6 +462,7 @@ static void PlanNPC(Scene& scene, size_t index) {
 void Scene::Update(float dt, bool updatePlayer) {
     dt = std::clamp(dt, 0.0f, 0.1f);
     dialogue.Update(*this);
+    CarryOutActions();
     if (dialogue.IsOpen()) {
         // The conversation ends when the player walks off or the villager goes indoors.
         const NPC* partner = FindNPC(dialogue.TalkingTo());

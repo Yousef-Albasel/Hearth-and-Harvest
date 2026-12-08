@@ -246,6 +246,7 @@ void NPC::ClearJobs() {
     route.clear(); routeX = routeZ = -1;
     workTimer = 0;
     planTimer = 0;
+    errand.clear();
     Idle();
 }
 

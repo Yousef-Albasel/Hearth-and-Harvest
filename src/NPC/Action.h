@@ -7,9 +7,9 @@
 // Farm jobs (Water..Till) act on a plot tile and play the tool animation.
 // Activities (Store onward) walk to a place and stay there for `hours` of game time.
 // UseSpot: an activity spot (bench, chopping block, fishing spot...); Eat: a meal at home;
-// Chase: run at crows or a thief to scare them off.
+// Chase: run at crows or a thief to scare them off; Visit: go somewhere and stay (agreed in conversation).
 enum class JobType { Water, Harvest, Plant, Clear, Till, Store, Rest, Sleep, Chat,
-    FetchCrops, SellCrops, BuySeeds, VisitTavern, Serve, UseSpot, Eat, Chase };
+    FetchCrops, SellCrops, BuySeeds, VisitTavern, Serve, UseSpot, Eat, Chase, Visit };
 
 struct Job {
     JobType type = JobType::Water;
@@ -51,6 +51,7 @@ inline const char* JobName(JobType type) {
     case JobType::UseSpot: return "Activity";
     case JobType::Eat: return "Eat at home";
     case JobType::Chase: return "Chase off";
+    case JobType::Visit: return "Go somewhere";
     }
     return "?";
 }

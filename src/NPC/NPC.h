@@ -99,6 +99,7 @@ class NPC{
         const std::string& GetId() const { return id; }
         void SetId(std::string value) { id = std::move(value); }
         const NPCTraits& GetTraits() const { return traits; }
+        NPCTraits& EditTraits() { return traits; } // coins and goods change hands in conversation
         void SetTraits(NPCTraits value) { traits = std::move(value); }
         void Update(float dt);
         void Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection);
@@ -163,6 +164,9 @@ class NPC{
         void SetStoredCrops(int crops) { storedCrops = std::max(0, crops); }
         // True while the NPC is at, or on its way to, a job of this type (tavern seat reservations).
         bool Holds(JobType type) const;
+        // What it agreed to do in conversation ("go to the tavern"); neighbours leave it be until done.
+        std::string errand;
+        bool OnErrand() const { return !errand.empty() && IsBusy(); }
         int tavernPayment = 0;         // coins paid at the end of a tavern visit; the scene hands them to the keeper
         float stuckTime = 0.0f;        // real seconds spent pushing against something without moving
         const std::string& GetLastJobResult() const { return lastJobResult; }

@@ -132,6 +132,15 @@ int main(int argc, char** argv) {
             else if (cmd == "fox") scene.events.SendCrows(scene, "", true);
             else if (cmd == "thief") scene.events.SendThief(scene);
             else if (cmd == "like") { std::string id; float r; in >> id >> r; scene.dialogue.AdjustRelationship(id, r - scene.dialogue.Relationship(id)); }
+            else if (cmd == "agree") { // agree <name> <action> <target> [amount]: as if said to the player
+                std::string name; ai::NpcAction a; in >> name >> a.action >> a.target >> a.amount;
+                for (auto& n : scene.npcs) if (n->GetTraits().name == name) scene.dialogue.requestedActions.push_back({n->GetId(), a, ""});
+            }
+            else if (cmd == "where") { // where: each villager's job, errand and coins
+                for (auto& n : scene.npcs) std::printf("%s: %s | errand '%s' | coins %d seeds %d\n", n->GetTraits().name.c_str(),
+                    n->CurrentJobText().c_str(), n->errand.c_str(), n->GetTraits().money, n->GetTraits().seeds);
+                std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds, scene.purse.crops);
+            }
             else if (cmd == "player") { float x, z; in >> x >> z; scene.player.SetPosition({x, scene.farm.GetHeightAt(x, z), z}); }
             else if (cmd == "shot") {
                 std::string out; glm::vec3 eye, at; in >> out >> eye.x >> eye.y >> eye.z >> at.x >> at.y >> at.z;

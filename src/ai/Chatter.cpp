@@ -37,7 +37,7 @@ static float Distance(const NPC& a, const NPC& b) {
     return std::sqrt(d.x * d.x + d.z * d.z);
 }
 static std::string PairKey(const std::string& a, const std::string& b) { return a < b ? a + "|" + b : b + "|" + a; }
-static bool FreeToChat(const NPC& npc) { return !npc.IsHidden() && npc.GetCurrentState() != CharacterState::Walking; }
+static bool FreeToChat(const NPC& npc) { return !npc.IsHidden() && !npc.OnErrand() && npc.GetCurrentState() != CharacterState::Walking; }
 
 // The most important recent thing `teller` could pass on to `listener`, if any.
 static bool FindNews(VillageDB& db, const std::set<std::string>& told, const std::string& teller, const std::string& listener,
@@ -207,7 +207,7 @@ void Dialogue::OnChatEvent(Scene& scene, const LlmEvent& e) {
     if (action.action != "say_only") {
         db.LogAction(scene.clock.totalHours, speakerId, action.action,
                      action.target + (action.amount ? " x" + std::to_string(action.amount) : ""), "said in a chat with a neighbour");
-        requestedActions.push_back({speakerId, action});
+        requestedActions.push_back({speakerId, action, ChatPartner(speakerId)});
         if (action.action == "report") {
             // Said out loud: everyone close by overhears it.
             for (const auto& other : scene.npcs) {

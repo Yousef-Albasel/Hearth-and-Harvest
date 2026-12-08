@@ -26,6 +26,7 @@ const char* JobKey(JobType type) {
     case JobType::UseSpot: return "UseSpot";
     case JobType::Eat: return "Eat";
     case JobType::Chase: return "Chase";
+    case JobType::Visit: return "Visit";
     }
     return "";
 }
@@ -292,4 +293,209 @@ bool Scene::HandPropTransform(const NPC& npc, std::string& model, glm::mat4& tra
     }
     model = prop.model;
     return true;
+}
+
+// ---- Actions villagers agreed to in conversation (ai::Dialogue::requestedActions) ----
+
+bool Scene::SendTo(NPC& npc, const std::string& target) {
+    size_t index = 0;
+    while (index < npcs.size() && npcs[index].get() != &npc) ++index;
+    const VillagePlaces places = index < routines.size() ? routines[index] : VillagePlaces{};
+    const float hour = clock.HourOfDay();
+    Job job;
+    job.type = JobType::Visit;
+    job.hours = .75f;
+    glm::ivec2 tile{-1};
+    int seat = -1;
+    if (target == "tavern") {
+        // A seat and a drink when it's open and they can pay; otherwise wait at the door.
+        if (economy.TavernOpen(hour) && npc.GetTraits().money >= economy.drinkPrice && !npc.GetTraits().IsKeeper()) {
+            for (size_t i = 0; i < seatOwners.size() && seat < 0; ++i) if (seatOwners[i] == npc.GetId()) seat = int(i);
+            for (size_t i = 0; i < seatOwners.size() && seat < 0; ++i) if (seatOwners[i].empty()) seat = int(i);
+        }
+        if (seat >= 0) {
+            job.type = JobType::VisitTavern;
+            job.hours = 1;
+            job.spot = tavernSeats[seat].spot;
+            job.lookAt = tavernSeats[seat].table;
+            tile = WalkableTile(farm, job.spot);
+            if (tile.x < 0) seat = -1;
+        }
+        if (seat < 0) {
+            job = Job{};
+            job.type = JobType::Visit;
+            job.lookAt = tavern;
+            tile = WalkableTile(farm, tavernDoor);
+            if (!economy.TavernOpen(hour) && hour < economy.tavernOpen && economy.tavernOpen - hour <= 3) job.endHour = economy.tavernOpen;
+            else job.hours = .5f;
+        }
+    } else if (target == "market") {
+        float best = 1e9f;
+        for (size_t i = 0; i < marketSpots.size() && i < marketTiles.size(); ++i) {
+            const float d = Flat(marketSpots[i], npc.GetPosition());
+            if (d >= best || marketTiles[i].x < 0) continue;
+            best = d; tile = marketTiles[i]; job.lookAt = marketLooks[i];
+        }
+        job.hours = .5f;
+    } else if (target == "plaza") {
+        if (places.chatSpot != glm::vec3(0)) {
+            job.type = JobType::Chat;
+            job.spot = places.chatSpot;
+            job.lookAt = places.chatLook;
+            tile = WalkableTile(farm, job.spot);
+        } else {
+            tile = WalkableTile(farm, {0, 0, 6});
+            job.lookAt = glm::vec3(0);
+        }
+    } else if (target == "home") {
+        job.type = JobType::Rest;
+        job.hours = 1;
+        tile = places.home;
+        job.lookAt = places.homeLook;
+    } else if (target == "barn") {
+        job.type = JobType::Store;
+        job.hours = .25f;
+        tile = places.store;
+        job.lookAt = places.storeLook;
+    } else if (target == "field") {
+        const auto& plot = npc.GetTraits().farm;
+        if (npc.GetTraits().IsFarmer() && plot.width > 0) tile = {plot.x + plot.width / 2, plot.z + plot.height / 2};
+        job.hours = .5f;
+    }
+    if (tile.x < 0) {
+        Log(npc.GetTraits().name + " agreed to go to the " + target + " but there is no way there.");
+        return false;
+    }
+    job.x = tile.x;
+    job.z = tile.y;
+    job.label = "Go to the " + target + " (agreed in conversation)";
+    std::vector<Job> jobs{job};
+    npc.ClearJobs();
+    DressJobs(npc, jobs);
+    for (const auto& j : jobs) npc.QueueJob(j);
+    if (seat >= 0) seatOwners[seat] = npc.GetId();
+    npc.errand = "go to the " + target;
+    npc.SetPlanNote("agreed in conversation: go to the " + target);
+    Log(npc.GetTraits().name + " heads to the " + target + (job.endHour >= 0 ? " to wait for it to open" : ""));
+    return true;
+}
+
+namespace {
+// Coins and goods of a villager, or of the player (npc null). Crops: carried first, then the barn.
+int Have(Scene& scene, NPC* npc, const std::string& good) {
+    if (!npc) return good == "coins" ? scene.purse.money : good == "seeds" ? scene.purse.seeds : good == "crops" ? scene.purse.crops : 0;
+    const auto& t = npc->GetTraits();
+    return good == "coins" ? t.money : good == "seeds" ? t.seeds : good == "crops" ? t.numCrops + npc->GetStoredCrops() : 0;
+}
+void Add(Scene& scene, NPC* npc, const std::string& good, int n) {
+    if (!npc) {
+        int& v = good == "coins" ? scene.purse.money : good == "seeds" ? scene.purse.seeds : scene.purse.crops;
+        v = std::max(0, v + n);
+        return;
+    }
+    auto& t = npc->EditTraits();
+    if (good == "coins") t.money = std::max(0, t.money + n);
+    else if (good == "seeds") t.seeds = std::max(0, t.seeds + n);
+    else if (n >= 0) t.numCrops += n;
+    else {
+        const int carried = std::min(t.numCrops, -n);
+        t.numCrops -= carried;
+        npc->SetStoredCrops(npc->GetStoredCrops() - (-n - carried));
+    }
+}
+std::string Count(int n, const std::string& good) {
+    if (good == "coins") return std::to_string(n) + (n == 1 ? " coin" : " coins");
+    if (good == "seeds") return std::to_string(n) + (n == 1 ? " seed" : " seeds");
+    if (good == "drink") return n == 1 ? "a drink" : std::to_string(n) + " drinks";
+    return std::to_string(n) + (n == 1 ? " crop" : " crops");
+}
+}
+
+void Scene::Exchange(NPC& npc, const std::string& kind, const std::string& good, int amount, NPC* other) {
+    const std::string name = npc.GetTraits().name, otherName = other ? other->GetTraits().name : "you";
+    const int price = good == "seeds" ? std::max(1, int(std::round(economy.seedPrice * events.SeedPriceFactor(*this))))
+                    : good == "crops" ? std::max(1, int(std::round(economy.cropPrice * events.CropPriceFactor(*this))))
+                    : good == "drink" ? economy.drinkPrice : 0;
+    amount = std::clamp(amount, 1, 20);
+    std::string done;
+    if (good == "drink") {
+        // Only the keeper pours; a drink isn't kept, it is paid for (sell) or on the house (give).
+        if (!npc.GetTraits().IsKeeper() || kind == "buy") done = "";
+        else if (kind == "give") done = name + " pours " + otherName + " " + Count(amount, good) + " on the house";
+        else {
+            const int n = std::min(amount, Have(*this, other, "coins") / price);
+            if (n > 0) {
+                Add(*this, other, "coins", -n * price); Add(*this, &npc, "coins", n * price);
+                done = name + " pours " + otherName + " " + Count(n, good) + " for " + Count(n * price, "coins");
+            }
+        }
+    } else if (kind == "give") {
+        const int n = std::min(amount, Have(*this, &npc, good));
+        if (n > 0) { Add(*this, &npc, good, -n); Add(*this, other, good, n); done = name + " gives " + otherName + " " + Count(n, good); }
+    } else if (good != "coins") {
+        NPC* seller = kind == "sell" ? &npc : other;
+        NPC* buyer = kind == "sell" ? other : &npc;
+        const int n = std::min({amount, Have(*this, seller, good), Have(*this, buyer, "coins") / price});
+        if (n > 0) {
+            Add(*this, seller, good, -n); Add(*this, buyer, good, n);
+            Add(*this, buyer, "coins", -n * price); Add(*this, seller, "coins", n * price);
+            done = kind == "sell" ? name + " sells " + otherName + " " + Count(n, good) + " for " + Count(n * price, "coins")
+                                  : name + " buys " + Count(n, good) + " from " + otherName + " for " + Count(n * price, "coins");
+        }
+    }
+    if (done.empty()) { Log(name + " agreed to " + kind + " " + good + " but couldn't"); return; }
+    Log(done);
+    if (!other) { interactionMessage = done; messageTimer = 3; }
+}
+
+void Scene::CarryOutActions() {
+    auto& pending = dialogue.requestedActions;
+    for (const auto& request : pending) {
+        NPC* npc = FindNPC(request.npcId);
+        if (!npc) continue;
+        NPC* other = request.other.empty() ? nullptr : FindNPC(request.other);
+        if (!request.other.empty() && !other) continue;
+        const auto& a = request.action;
+        if (a.action == "go_to") SendTo(*npc, a.target);
+        else if (a.action == "follow_player" && !other) {
+            followerId = npc->GetId();
+            followUntil = clock.totalHours + 1.5;
+            npc->ClearJobs();
+            npc->errand = "walk with the traveller";
+            npc->SetPlanNote("agreed in conversation: walk with the traveller");
+            Log(npc->GetTraits().name + " walks with you for a while");
+        } else if (a.action == "give" || a.action == "sell" || a.action == "buy") Exchange(*npc, a.action, a.target, a.amount, other);
+    }
+    pending.clear();
+    // The villager walking with the player keeps a step or two away and turns to face them.
+    if (followerId.empty()) return;
+    NPC* f = FindNPC(followerId);
+    if (!f || f->IsHidden() || clock.totalHours > followUntil || (f->IsBusy() && !f->OnErrand())) {
+        if (f && f->errand == "walk with the traveller") f->errand.clear();
+        if (f && clock.totalHours > followUntil) Log(f->GetTraits().name + " goes back to the day's work");
+        followerId.clear();
+        return;
+    }
+    const glm::vec3 p = player.GetPosition();
+    const glm::vec3 at = f->GetPosition();
+    glm::vec2 away(at.x - p.x, at.z - p.z);
+    away = glm::length(away) > .01f ? glm::normalize(away) : glm::vec2(1, 0);
+    const glm::vec3 spot{p.x + away.x * 1.8f, 0, p.z + away.y * 1.8f};
+    const Job* now = f->CurrentActivity();
+    if (!now && !f->GetJobs().empty()) now = &f->GetJobs().front();
+    if (now && Flat(now->spot, spot) < 2.5f) return; // still heading to (or standing at) a good place
+    const auto tile = WalkableTile(farm, spot);
+    if (tile.x < 0) return;
+    Job job;
+    job.type = JobType::Visit;
+    job.x = tile.x; job.z = tile.y;
+    job.spot = spot;
+    job.lookAt = p;
+    job.hours = .25f;
+    job.label = "Walk with the traveller";
+    std::vector<Job> jobs{job};
+    f->ClearJobs();
+    DressJobs(*f, jobs);
+    f->QueueJob(jobs[0]);
+    f->errand = "walk with the traveller";
 }

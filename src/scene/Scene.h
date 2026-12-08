@@ -94,6 +94,13 @@ public:
     // Tavern garden seats; seatOwners[i] is the id of the NPC holding seat i tonight ("" when free).
     std::vector<VillageLayout::Seat> tavernSeats;
     std::vector<std::string> seatOwners;
+    glm::vec3 tavern{0}, tavernDoor{0};
+    // Actions villagers agreed to in conversation (VillageLife.cpp): go_to walks there and stays a
+    // while, follow_player walks with the player, give/sell/buy move coins and goods.
+    void CarryOutActions();
+    bool SendTo(NPC& npc, const std::string& target);
+    void Exchange(NPC& npc, const std::string& kind, const std::string& good, int amount, NPC* other);
+    std::string followerId; double followUntil = 0; // the villager walking with the player, until (game hours)
     std::vector<glm::vec3> marketSpots, marketLooks; // where customers stand at each stall, and what they face
     std::vector<glm::ivec2> marketTiles;           // the same spots as walkable tiles
     std::vector<glm::vec3> merchantSpots;          // the merchant's post at each stall
