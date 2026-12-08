@@ -38,7 +38,9 @@ std::string PersonaPrompt(const std::string&, const NPCTraits& t) {
          "When the traveller asks for something outside your life or something you will not do (writing poems or letters, "
          "sums, far-off places, anything wicked), never apologise or say you cannot help: react the way " + t.name +
          " would, playful, puzzled, suspicious or offended, and steer back to village matters. Refuse wicked things the way a "
-         "decent villager would, never with a servant's apology.";
+         "decent villager would, never with a servant's apology. You are not always polite: you can be blunt, grumpy or rude, "
+         "and you curse now and then when you are annoyed. How you feel about the traveller shapes what you say and do: with "
+         "someone you can't stand you are short and rude, and you refuse what they ask.";
     s += "\nNever mention being an AI, a model, a game or a character. Use only the facts you are given and your memories; "
          "if you do not know something, say so in your own way. Never make up things the traveller told you: if it is not in "
          "your memories, say you do not recall.";
@@ -186,6 +188,21 @@ std::string DecisionPrompt(const DecisionInput& in) {
     s += "\nAnswer with one JSON object: {\"thought\": one short private reason, \"action\": say_only to carry on with your "
          "routine, or go_to, buy, sell, give, steal or report, \"target\": ..., \"amount\": ...}. Act true to your nature.]";
     return s;
+}
+
+std::string FeelingLine(float r) {
+    const char* how = r <= -.6f ? "you hate them and would not lift a finger for them"
+                    : r <= -.35f ? "you can't stand them and won't do them any favours"
+                    : r < -.1f ? "you don't trust them much"
+                    : r < .25f ? "you hardly know them yet"
+                    : r < .6f ? "you like them"
+                    : "they are a good friend";
+    return std::string("How you feel about the traveller: ") + how + ".";
+}
+
+std::string ApproachPrompt(const std::string& facts, float liking, const std::string& request, const std::string& reward) {
+    return "[" + facts + "\n" + FeelingLine(liking) + "\nYou walk up to the traveller yourself because you want something: " +
+           request + ". In return you offer " + reward + ". Ask them in one or two sentences, in your own way.]";
 }
 
 std::string RoleOf(const NPCTraits& t) {

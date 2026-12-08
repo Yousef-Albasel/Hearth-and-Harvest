@@ -179,7 +179,7 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
     const bool first = history.size() == 1;
     if (first) {
         // First turn: live facts, earlier talks with the player, and what else fits.
-        content = "[" + WorldFacts(scene, *npc) + "\n";
+        content = "[" + WorldFacts(scene, *npc) + "\n" + FeelingLine(Relationship(npcId)) + "\n";
         const auto talks = db.RecentTalks(npcId, 3);
         std::vector<long long> exclude;
         if (talks.empty()) content += "You have never spoken with this traveller before.\n";

@@ -63,6 +63,13 @@ struct DecisionInput {
 };
 std::string DecisionPrompt(const DecisionInput& in); // the user message; the system message is PersonaPrompt
 
+// How the villager feels about the player, one line for the prompt ("How you feel about the traveller: ...").
+// liking: -1..1 (Dialogue::Relationship). At -0.35 and below the game refuses their requests anyway.
+std::string FeelingLine(float liking);
+// A villager walking up to the player on their own to ask for something (a quest). facts: WorldFacts.
+// request: "3 crops from your harvest"; reward: "8 coins". The answer is a reply JSON, normally say_only.
+std::string ApproachPrompt(const std::string& facts, float liking, const std::string& request, const std::string& reward);
+
 // ---- Villagers talking to each other: same system prompt and reply JSON, the other villager instead of the traveller ----
 struct NeighbourInput {
     std::string facts;               // the speaker's live world facts (Dialogue::WorldFacts)
