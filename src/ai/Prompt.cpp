@@ -244,8 +244,13 @@ bool SaysYes(const std::string& playerText) {
 
 void CheckAction(const std::string& playerText, NpcAction& a) {
     if (AsksToStop(playerText)) { a = {}; a.action = "stop"; return; }
-    if (a.action != "follow_player") return;
     const std::string t = " " + Lower(playerText) + " ";
+    // A sale needs the player to talk trade: "give me money" or a bare "please" is never a sale.
+    if (a.action == "sell" || a.action == "buy") {
+        if (!HasAny(t, {"buy", "sell", "trade", "deal", "price", "cost", "how much", "seed", "crop", "drink", " ale", "pay", "swap"})) a = {};
+        return;
+    }
+    if (a.action != "follow_player") return;
     const bool asksCompany = HasAny(t, {"follow", "come with", "with me", "join me", "walk with", "come along", "lead the way",
                                         "lead on", "show me", "take me", "let's go", "lets go", "come on"});
     const std::string place = PlaceIn(playerText);

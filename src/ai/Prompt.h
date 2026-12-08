@@ -45,7 +45,8 @@ void CleanAction(NpcAction& action);
 // The "say" text of a reply that is still streaming in: everything after "say":" so far, unescaped.
 std::string PartialSay(const std::string& raw);
 // The game's own check of the model's pick against the player's words: "stop following me" is always
-// stop; follow_player needs the player to ask for company, and becomes go_to when they name a place to go.
+// stop; follow_player needs the player to ask for company, and becomes go_to when they name a place to go;
+// sell/buy need the player to talk trade (asking for money is never a sale).
 void CheckAction(const std::string& playerText, NpcAction& action);
 std::string PlaceIn(const std::string& playerText); // "tavern", "market"... named in the text, or ""
 bool AsksToStop(const std::string& playerText);
