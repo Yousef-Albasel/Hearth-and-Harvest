@@ -358,6 +358,14 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
         return;
     }
     if (!lines.empty()) lines.back().text = said;
+    CheckAction(pendingPlayerText, action);
+    // A villager who can't stand the player does nothing they ask (stopping still works).
+    const bool asked = action.action == "go_to" || action.action == "follow_player" || action.action == "give" ||
+                       action.action == "sell" || action.action == "buy";
+    if (asked && Relationship(npcId) <= kIgnoreBelow) {
+        scene.Log(name + " won't do what you ask (" + action.action + ")");
+        action = {}; action.action = "refuse";
+    }
     {   // the history keeps the JSON, so the model keeps answering in that shape
         nlohmann::json j = {{"say", said}, {"action", action.action}, {"target", action.target}, {"amount", action.amount}};
         history.push_back({"assistant", j.dump()});
@@ -366,9 +374,10 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
         lines.push_back({false, ActionLabel(name, action)});
         db.LogAction(scene.clock.totalHours, npcId, action.action, action.target + (action.amount ? " x" + std::to_string(action.amount) : ""),
                      "agreed in conversation");
-        requestedActions.push_back({npcId, action});
         scene.Log(name + " action: " + action.action + " " + action.target);
     }
+    requestedActions.push_back({npcId, action, "", pendingPlayerText}); // say_only too: a "yes" can take a deal
+
     Memory m;
     m.npcId = npcId;
     m.gameTime = scene.clock.totalHours;

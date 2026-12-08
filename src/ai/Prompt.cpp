@@ -45,7 +45,8 @@ std::string PersonaPrompt(const std::string&, const NPCTraits& t) {
     s += "\n\nAlways answer with one JSON object and nothing else: {\"say\": what you say out loud, \"action\": what you do, "
          "\"target\": ..., \"amount\": ...}. \"say\" is one to three short sentences of spoken words only: no narration, no "
          "asterisks, no lists, no emojis. Actions: say_only (just talking; most replies), go_to (you agree to go somewhere or "
-         "you leave; target tavern, market, plaza, home, field or barn), follow_player (you agree to walk with the traveller), "
+         "you leave; target tavern, market, plaza, home, field or barn), follow_player (you agree to walk with the traveller), stop (you stop following the traveller or give up "
+         "what you were asked to do), "
          "give (you hand over something you have; target seeds, crops, coins or drink; amount), sell or buy (a deal you agree "
          "on; target seeds, crops or drink; amount), refuse (you turn down a request, a deal or something wicked), steal "
          "(target stall, player or a villager's name; only if it is in your nature and nobody would see), report (you will "
@@ -80,11 +81,11 @@ std::string StayInCharacterNudge(const NPCTraits& t) {
            "Shrug, joke, grumble or turn the talk to village matters.)";
 }
 
-const char* kActions[] = {"say_only", "go_to", "follow_player", "give", "sell", "buy", "refuse", "steal", "report", nullptr};
+const char* kActions[] = {"say_only", "go_to", "follow_player", "give", "sell", "buy", "refuse", "steal", "report", "stop", nullptr};
 
-const char* kReplySchema = R"({"type":"object","properties":{"say":{"type":"string"},"action":{"type":"string","enum":["say_only","go_to","follow_player","give","sell","buy","refuse","steal","report"]},"target":{"type":"string"},"amount":{"type":"integer"}},"required":["say","action","target","amount"]})";
+const char* kReplySchema = R"({"type":"object","properties":{"say":{"type":"string"},"action":{"type":"string","enum":["say_only","go_to","follow_player","give","sell","buy","refuse","steal","report","stop"]},"target":{"type":"string"},"amount":{"type":"integer"}},"required":["say","action","target","amount"]})";
 
-const char* kDecisionSchema = R"({"type":"object","properties":{"thought":{"type":"string"},"action":{"type":"string","enum":["say_only","go_to","follow_player","give","sell","buy","refuse","steal","report"]},"target":{"type":"string"},"amount":{"type":"integer"}},"required":["thought","action","target","amount"]})";
+const char* kDecisionSchema = R"({"type":"object","properties":{"thought":{"type":"string"},"action":{"type":"string","enum":["say_only","go_to","follow_player","give","sell","buy","refuse","steal","report","stop"]},"target":{"type":"string"},"amount":{"type":"integer"}},"required":["thought","action","target","amount"]})";
 
 bool ParseReply(const std::string& text, std::string& say, NpcAction& action) {
     const auto start = text.find('{'), end = text.rfind('}');
@@ -164,8 +165,9 @@ std::string ActionLabel(const std::string& name, const NpcAction& a) {
     if (a.action == "go_to") return "(" + name + " heads to the " + a.target + ".)";
     if (a.action == "follow_player") return "(" + name + " will walk with you.)";
     if (a.action == "give") return "(" + name + " offers you " + what + ".)";
-    if (a.action == "sell") return "(" + name + " agrees to sell you " + what + ".)";
-    if (a.action == "buy") return "(" + name + " agrees to buy " + what + " from you.)";
+    if (a.action == "sell") return "(" + name + " offers to sell you " + what + ". Say yes to take the deal.)";
+    if (a.action == "buy") return "(" + name + " offers to buy " + what + " from you. Say yes to take the deal.)";
+    if (a.action == "stop") return "(" + name + " stops and leaves you be.)";
     if (a.action == "refuse") return "(" + name + " refuses.)";
     if (a.action == "steal") return "(" + name + " eyes the " + (a.target.empty() ? std::string("coins") : a.target) + "...)";
     if (a.action == "report") return "(" + name + " means to tell the village about " + a.target + ".)";
@@ -207,4 +209,49 @@ std::string NeighbourPrompt(const NeighbourInput& in) {
     return s;
 }
 
+} // namespace ai
+
+namespace ai {
+namespace {
+bool HasAny(const std::string& text, std::initializer_list<const char*> words) {
+    for (const char* w : words) if (text.find(w) != std::string::npos) return true;
+    return false;
+}
+}
+
+std::string PlaceIn(const std::string& playerText) {
+    const std::string t = " " + Lower(playerText) + " ";
+    if (HasAny(t, {"tavern", " inn", " pub", " bar ", " ale"})) return "tavern";
+    if (HasAny(t, {"market", "stall", "godric"})) return "market";
+    if (HasAny(t, {"plaza", "square", " well"})) return "plaza";
+    if (HasAny(t, {"barn"})) return "barn";
+    if (HasAny(t, {" field", " farm", " plot"})) return "field";
+    if (HasAny(t, {" home", " house", " bed"})) return "home";
+    return "";
+}
+
+bool AsksToStop(const std::string& playerText) {
+    const std::string t = " " + Lower(playerText) + " ";
+    return HasAny(t, {"stop following", "stop walking with", "go away", "leave me", "stop it", "don't follow", "dont follow",
+                      "quit following", "get lost", "back off", "stay here", "stay there"});
+}
+
+bool SaysYes(const std::string& playerText) {
+    const std::string t = " " + Lower(playerText) + " ";
+    if (HasAny(t, {" no ", " no,", " no.", " nope", " not ", "don't", "dont", "decline", "too much", "never"})) return false;
+    return HasAny(t, {" yes", " yeah", " yep", " ok", "okay", " deal", " sure", " fine", "accept", " alright", "i'll take", "ill take", "agreed", " done"});
+}
+
+void CheckAction(const std::string& playerText, NpcAction& a) {
+    if (AsksToStop(playerText)) { a = {}; a.action = "stop"; return; }
+    if (a.action != "follow_player") return;
+    const std::string t = " " + Lower(playerText) + " ";
+    const bool asksCompany = HasAny(t, {"follow", "come with", "with me", "join me", "walk with", "come along", "lead the way",
+                                        "lead on", "show me", "take me", "let's go", "lets go", "come on"});
+    const std::string place = PlaceIn(playerText);
+    // "Go to the tavern" / "you go first, I'll follow" name a place: the villager goes there.
+    if (!place.empty() && (!asksCompany || HasAny(t, {"you go", "go first", "go ahead", "i will follow", "i'll follow", "ill follow"}))) {
+        a.action = "go_to"; a.target = place; a.amount = 0;
+    } else if (!asksCompany) a = {};
+}
 } // namespace ai

@@ -47,8 +47,9 @@ public:
     std::string WorldFacts(const Scene& scene, const NPC& npc) const;
 
     // Tier 2: actions villagers agreed to in conversation, oldest first, for the game to carry out.
-    // other: the neighbour it was said to in a chat ("" = the player).
-    struct RequestedAction { std::string npcId; NpcAction action; std::string other; };
+    // other: the neighbour it was said to in a chat ("" = the player); said: the player's words.
+    struct RequestedAction { std::string npcId; NpcAction action; std::string other, said; };
+    static constexpr float kIgnoreBelow = -.35f; // liking at or below this: requests are refused
     std::vector<RequestedAction> requestedActions;
 
     // Villagers talking to each other (src/ai/Chatter.cpp): two idle neighbours close together trade

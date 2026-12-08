@@ -22,7 +22,7 @@ std::string StayInCharacterNudge(const NPCTraits& traits);
 
 // ---- Tier 2: every conversational reply is one JSON object (locked format, see docs/llm-villagers.md) ----
 //   {"say": "spoken words", "action": "say_only", "target": "", "amount": 0}
-// actions: say_only | go_to | follow_player | give | sell | buy | refuse | steal | report
+// actions: say_only | go_to | follow_player | stop | give | sell | buy | refuse | steal | report
 //   go_to: target tavern|market|plaza|home|field|barn     give/sell/buy: target seeds|crops|coins|drink, amount
 //   steal: target stall|player|<villager name>            report: target <villager name> (the wrongdoer)
 // ---- Tier 3: once a game hour a villager decides on its own (DecisionPrompt) ----
@@ -44,6 +44,12 @@ bool ParseReply(const std::string& json, std::string& say, NpcAction& action);
 void CleanAction(NpcAction& action);
 // The "say" text of a reply that is still streaming in: everything after "say":" so far, unescaped.
 std::string PartialSay(const std::string& raw);
+// The game's own check of the model's pick against the player's words: "stop following me" is always
+// stop; follow_player needs the player to ask for company, and becomes go_to when they name a place to go.
+void CheckAction(const std::string& playerText, NpcAction& action);
+std::string PlaceIn(const std::string& playerText); // "tavern", "market"... named in the text, or ""
+bool AsksToStop(const std::string& playerText);
+bool SaysYes(const std::string& playerText);         // "yes", "deal", "ok" without a "no"
 // What the player sees after the words: "(Bram heads to the tavern.)", or "" for say_only.
 std::string ActionLabel(const std::string& name, const NpcAction& action);
 // A villager's state for the hourly decision: needs, what it saw and heard, the time and the options.

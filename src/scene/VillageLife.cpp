@@ -448,7 +448,16 @@ void Scene::Exchange(NPC& npc, const std::string& kind, const std::string& good,
     if (!other) { interactionMessage = done; messageTimer = 3; }
 }
 
+void Scene::StopFollowing(const std::string& why) {
+    if (NPC* f = FindNPC(followerId)) {
+        if (f->errand == "walk with the traveller") f->ClearJobs(); // back to the day's plan
+        if (!why.empty()) Log(f->GetTraits().name + " " + why);
+    }
+    followerId.clear();
+}
+
 void Scene::CarryOutActions() {
+    if (clock.totalHours > offer.until) offer = {}; // a deal stays on the table for a quarter of an hour
     auto& pending = dialogue.requestedActions;
     for (const auto& request : pending) {
         NPC* npc = FindNPC(request.npcId);
@@ -456,26 +465,41 @@ void Scene::CarryOutActions() {
         NPC* other = request.other.empty() ? nullptr : FindNPC(request.other);
         if (!request.other.empty() && !other) continue;
         const auto& a = request.action;
-        if (a.action == "go_to") SendTo(*npc, a.target);
-        else if (a.action == "follow_player" && !other) {
+        const std::string name = npc->GetTraits().name;
+        const bool toPlayer = request.other.empty();
+        // The player's answer to a deal on the table.
+        if (toPlayer && offer.npcId == npc->GetId() && a.action != "sell" && a.action != "buy") {
+            if (ai::SaysYes(request.said)) Exchange(*npc, offer.kind, offer.good, offer.amount, nullptr);
+            else Log("You turn down " + name + "'s offer");
+            offer = {};
+        }
+        if (a.action == "say_only" || a.action == "refuse" || a.action == "report" || a.action == "steal") continue;
+        // One thing at a time: whatever was agreed last replaces what came before.
+        if (followerId == npc->GetId() && a.action != "follow_player")
+            StopFollowing(a.action == "stop" ? "stops following you" : "");
+        if (a.action == "stop") {
+            if (!npc->errand.empty()) { npc->ClearJobs(); Log(name + " gives up and goes back to the day's work"); }
+        } else if (a.action == "go_to") SendTo(*npc, a.target);
+        else if (a.action == "follow_player" && toPlayer) {
+            if (!followerId.empty() && followerId != npc->GetId()) StopFollowing("goes back to the day's work");
+            // Interest fades: an hour or so for a friend, half an hour for someone they barely know.
             followerId = npc->GetId();
-            followUntil = clock.totalHours + 1.5;
+            followUntil = clock.totalHours + .5 + std::max(0.0f, dialogue.Relationship(npc->GetId()));
             npc->ClearJobs();
             npc->errand = "walk with the traveller";
             npc->SetPlanNote("agreed in conversation: walk with the traveller");
-            Log(npc->GetTraits().name + " walks with you for a while");
+            Log(name + " walks with you for a while");
+        } else if ((a.action == "sell" || a.action == "buy") && toPlayer) {
+            offer = {npc->GetId(), a.action, a.target, a.amount, clock.totalHours + .25}; // nothing changes hands until the player says yes
         } else if (a.action == "give" || a.action == "sell" || a.action == "buy") Exchange(*npc, a.action, a.target, a.amount, other);
     }
     pending.clear();
     // The villager walking with the player keeps a step or two away and turns to face them.
     if (followerId.empty()) return;
     NPC* f = FindNPC(followerId);
-    if (!f || f->IsHidden() || clock.totalHours > followUntil || (f->IsBusy() && !f->OnErrand())) {
-        if (f && f->errand == "walk with the traveller") f->errand.clear();
-        if (f && clock.totalHours > followUntil) Log(f->GetTraits().name + " goes back to the day's work");
-        followerId.clear();
-        return;
-    }
+    if (!f || f->IsHidden() || (f->IsBusy() && !f->OnErrand())) { followerId.clear(); return; }
+    if (clock.totalHours > followUntil) { StopFollowing("loses interest and goes back to the day's work"); return; }
+    if (Flat(f->GetPosition(), player.GetPosition()) > 20) { StopFollowing("gives up following you"); return; }
     const glm::vec3 p = player.GetPosition();
     const glm::vec3 at = f->GetPosition();
     glm::vec2 away(at.x - p.x, at.z - p.z);

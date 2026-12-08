@@ -101,6 +101,9 @@ public:
     bool SendTo(NPC& npc, const std::string& target);
     void Exchange(NPC& npc, const std::string& kind, const std::string& good, int amount, NPC* other);
     std::string followerId; double followUntil = 0; // the villager walking with the player, until (game hours)
+    void StopFollowing(const std::string& why);
+    // A deal a villager offered the player (sell to or buy from them); a "yes" in the next line takes it.
+    struct Offer { std::string npcId, kind, good; int amount = 0; double until = 0; } offer; // until: game hours
     std::vector<glm::vec3> marketSpots, marketLooks; // where customers stand at each stall, and what they face
     std::vector<glm::ivec2> marketTiles;           // the same spots as walkable tiles
     std::vector<glm::vec3> merchantSpots;          // the merchant's post at each stall
