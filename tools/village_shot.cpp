@@ -9,6 +9,8 @@
 //   like npc_id 0.6          set a villager's liking for the player
 //   player x z               move the player (world units)
 //   shot out.png x y z  lx ly lz    picture from (x, y, z) looking at (lx, ly, lz)
+//   perf 30 [talk]           render 1280x720 flat out for 30 real seconds and print frame times
+//                            (talk: keep the conversation opened with "talk <name>" going)
 #include "Vendor/Window.h"
 #include "Vendor/Camera.h"
 #include "Renderer.h"
@@ -29,6 +31,7 @@
 #include <map>
 #include <random>
 #include <cmath>
+#include <algorithm>
 
 namespace {
 unsigned Crc(const unsigned char* data, size_t n, unsigned crc = 0xFFFFFFFFu) {
@@ -247,6 +250,48 @@ int main(int argc, char** argv) {
             else if (cmd == "ask") { // ask <name>: that villager comes to ask the player for something
                 std::string name; in >> name;
                 for (auto& n : scene.npcs) if (n->GetTraits().name == name) scene.StartQuest(*n);
+            }
+            else if (cmd == "perf") { // perf <real seconds> [talk]: render 1280x720 as fast as it goes, timing update and render
+                // talk: keep a conversation going with the open villager (a new line as soon as a reply is done).
+                float seconds; std::string mode; in >> seconds >> mode;
+                const char* lines[] = {"how is the harvest going", "tell me about the tavern", "what do you think of the weather", "who is the best farmer here", "anything new in the village"};
+                const int w = 1280, h = 720;
+                renderer.Viewport().Resize(w, h);
+                Camera camera(scene.player.GetPosition() + glm::vec3(0, 6, 9), {0, 0, -1}, {0, 1, 0});
+                camera.LookAt(scene.player.GetPosition());
+                std::vector<double> frame, update, dlg, render, busyFrame;
+                int said = 0;
+                using clk = std::chrono::steady_clock;
+                const auto start = clk::now(); auto last = start;
+                while (std::chrono::duration<double>(clk::now() - start).count() < seconds) {
+                    if (mode == "talk" && scene.dialogue.IsOpen()) {
+                        if (NPC* n = scene.FindNPC(scene.dialogue.TalkingTo())) { const glm::vec3 p = n->GetPosition() + glm::vec3(1.2f, 0, 0); scene.player.SetPosition(p); }
+                        if (!scene.dialogue.Replying()) scene.dialogue.Send(scene, lines[said++ % 5]);
+                    }
+                    const auto t0 = clk::now();
+                    scene.Update(std::chrono::duration<float>(t0 - last).count(), false);
+                    const auto t1 = clk::now();
+                    renderer.Render(scene, camera, w, h, true);
+                    glFinish();
+                    const auto t2 = clk::now();
+                    const double ms = std::chrono::duration<double, std::milli>(t2 - last).count();
+                    last = t2;
+                    frame.push_back(ms);
+                    update.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+                    dlg.push_back(scene.dialogue.lastUpdateMs);
+                    render.push_back(std::chrono::duration<double, std::milli>(t2 - t1).count());
+                    if (scene.dialogue.LlmBusy()) busyFrame.push_back(ms);
+                }
+                auto stats = [](const char* what, std::vector<double> v) {
+                    if (v.empty()) { std::printf("  %-14s -\n", what); return; }
+                    double sum = 0; for (double x : v) sum += x;
+                    std::sort(v.begin(), v.end());
+                    std::printf("  %-14s avg %6.2f ms  p95 %6.2f  max %6.2f  (%zu frames)\n", what, sum / v.size(), v[v.size() * 95 / 100], v.back(), v.size());
+                };
+                std::printf("GPU: %s | model: %s\n", (const char*)glGetString(GL_RENDERER), scene.dialogue.ModelStatus().c_str());
+                if (mode == "talk") for (const auto& l : scene.dialogue.Lines()) std::printf("   %s %s\n", l.fromPlayer ? ">" : "<", l.text.c_str());
+                std::printf("perf %s: %.0f fps over %.0f s, %d player lines\n", mode.c_str(), frame.size() / seconds, seconds, said);
+                stats("frame", frame); stats("update", update); stats("  dialogue", dlg); stats("render+gpu", render); stats("frame (model busy)", busyFrame);
             }
             else if (cmd == "daytest") { float h = 24; unsigned seed = 1; in >> h >> seed; DayTest(scene, h, seed); }
             else if (cmd == "purse") { in >> scene.purse.money >> scene.purse.seeds >> scene.purse.crops; }

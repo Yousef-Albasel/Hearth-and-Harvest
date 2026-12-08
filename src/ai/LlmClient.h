@@ -21,6 +21,7 @@ struct LlmConfig {
     int slots = 6;                      // one KV-cache slot per villager keeps each persona prefix warm
     int contextPerSlot = 2048;
     int maxTokens = 64;
+    bool yieldToGame = true;       // run the server below the game's CPU and GPU priority (llm.json "yieldToGame")
     float temperature = .7f;
     std::vector<std::string> extraArgs; // appended to the server command line
 };

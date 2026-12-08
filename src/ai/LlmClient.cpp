@@ -27,6 +27,17 @@ using Clock = std::chrono::steady_clock;
 
 namespace ai {
 
+// The model shares the GPU (and CPU) with the game's rendering. Let the game go first: the server's
+// CPU threads run below normal and its GPU work is scheduled below normal (WDDM priority class, the
+// knob OBS uses for the other direction). A reply then takes a few ms longer instead of a frame.
+static void YieldToGame(HANDLE process) {
+    SetPriorityClass(process, BELOW_NORMAL_PRIORITY_CLASS);
+    using SetGpuPriority = LONG(APIENTRY*)(HANDLE, int);
+    if (HMODULE gdi = LoadLibraryW(L"gdi32.dll"))
+        if (auto set = reinterpret_cast<SetGpuPriority>(GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass")))
+            set(process, 1); // D3DKMT_SCHEDULINGPRIORITYCLASS_BELOW_NORMAL
+}
+
 static void ReadConfig(const json& j, LlmConfig& c) {
     if (j.contains("servers")) c.servers = j.at("servers").get<std::vector<std::string>>();
     // "model" is a path, or a list of paths: the first file that exists wins (the fine-tuned model
@@ -44,6 +55,7 @@ static void ReadConfig(const json& j, LlmConfig& c) {
     c.slots = std::max(1, j.value("slots", c.slots));
     c.contextPerSlot = std::max(256, j.value("contextPerSlot", c.contextPerSlot));
     c.maxTokens = j.value("maxTokens", c.maxTokens);
+    c.yieldToGame = j.value("yieldToGame", c.yieldToGame);
     c.temperature = j.value("temperature", c.temperature);
     if (j.contains("extraArgs")) c.extraArgs = j.at("extraArgs").get<std::vector<std::string>>();
 }
@@ -56,6 +68,7 @@ LlmConfig LoadLlmConfig(const std::string& path, std::string& error) {
     if (!in) error = "no " + path + ", using defaults";
     else try { ReadConfig(json::parse(in), c); } catch (const std::exception& e) { error = path + ": " + e.what(); }
     if (const char* model = std::getenv("HEARTH_LLM_MODEL"); model && *model) c.model = model; // try another model quickly
+    if (const char* p = std::getenv("HEARTH_LLM_PRIORITY"); p && std::string(p) == "normal") c.yieldToGame = false; // A/B timing
     return c;
 }
 
@@ -211,6 +224,7 @@ struct LlmClient::Impl {
             SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
             AssignProcessToJobObject(job, pi.hProcess);
         }
+        if (config.yieldToGame) YieldToGame(pi.hProcess);
         ResumeThread(pi.hThread);
         CloseHandle(pi.hThread);
         process = pi.hProcess;

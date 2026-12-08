@@ -85,6 +85,14 @@ cmake --build .
 ```
 
 Run `.\bin\Debug\HEARTH-AND-HARVEST.exe` from `build` so the asset and shader
-paths resolve. A fresh Visual Studio build selects Win32 to match the bundled
+paths resolve. The Debug build is for working on the code and runs several
+times slower; to play, build and run Release:
+
+```powershell
+cmake --build . --config Release
+.\bin\Release\HEARTH-AND-HARVEST.exe
+```
+
+A fresh Visual Studio build selects Win32 to match the bundled
 libraries. If reusing a directory previously configured for x64, run
 `cmake --fresh ..` once (CMake 3.24+), then build normally.

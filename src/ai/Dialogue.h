@@ -45,6 +45,8 @@ public:
     std::string ModelStatus() const;    // "Ready (GPU, loaded in 4 s)", "Loading the language model..."
     bool ModelReady() const { return llm.GetStatus() == LlmClient::Status::Ready; }
     const std::string& LastTiming() const { return lastTiming; } // "first word 0.31 s, 42 tok/s"
+    double lastUpdateMs = 0;            // main-thread time the last Update took (village-shot perf)
+    bool LlmBusy() const { return Replying() || chatting || !warmups.empty(); } // the model is generating something
 
     // The pieces of the prompt, public so the editor and tests can show them.
     std::string SystemPrompt(const Scene& scene, const NPC& npc) const;

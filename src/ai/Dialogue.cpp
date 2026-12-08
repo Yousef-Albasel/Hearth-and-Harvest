@@ -240,7 +240,18 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
     SubmitReply(scene, -1);
 }
 
+// A long talk outgrows the villager's context slot and the server refuses every later line. Before
+// that happens, drop the oldest exchanges (keeping the persona and the first turn with the facts)
+// down to two thirds of the slot, so the trimmed prompt is cached again for the next several turns.
+static void TrimHistory(std::vector<ChatMessage>& history, int contextTokens, int replyTokens) {
+    auto tokens = [&] { size_t chars = 0; for (const auto& m : history) chars += m.content.size() + 12; return int(chars / 3); }; // ~3 chars a token, rounded up
+    const int limit = contextTokens - replyTokens - 64;
+    if (tokens() <= limit) return;
+    while (history.size() > 5 && tokens() > limit * 2 / 3) history.erase(history.begin() + 3, history.begin() + 5); // a (player, villager) pair
+}
+
 void Dialogue::SubmitReply(Scene& scene, float temperature) {
+    TrimHistory(history, llm.Config().contextPerSlot, llm.Config().maxTokens);
     LlmRequest r;
     r.messages = history;
     r.slot = SlotOf(scene, npcId);
@@ -350,6 +361,7 @@ void Dialogue::Update(Scene& scene) {
         if (lastSavedHour >= 0) SaveHour(scene);
         lastSavedHour = hour;
     }
+    lastUpdateMs = (Seconds() - frameAt) * 1000;
 }
 
 // True when a reply copies one of the villager's earlier answers that the prompt shows (memories or this talk).
