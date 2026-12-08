@@ -14,11 +14,18 @@ What goes in:
     who can't stand the player, and villagers walking up to the player with a request.
 Villagers here are rougher than in the first set: blunt, grumpy, sometimes rude, cursing now and then.
 """
-import json, os, random, sys
+import json, os, random, re, sys
 from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EVAL = "--eval" in sys.argv
+
+# The crops (src/environment/Goods.h, assets/world/market.json): seed price, what the merchant pays, plural.
+CROPS = ["wheat", "corn", "carrot", "pumpkin"]
+PLURAL = {"wheat": "wheat", "corn": "corn", "carrot": "carrots", "pumpkin": "pumpkins"}
+SEED_PRICE = {"wheat": 1, "corn": 2, "carrot": 3, "pumpkin": 5}
+SELL_PRICE = {"wheat": 3, "corn": 5, "carrot": 7, "pumpkin": 12}
+def seeds_of(crop): return crop + " seeds"
 random.seed(1234 if EVAL else 7)
 
 PERSONAS = {p["name"]: p for p in json.load(open(os.path.join(HERE, "personas.json"), encoding="utf-8"))}
@@ -64,6 +71,8 @@ class State:
         self.money = money if money is not None else (random.randint(60, 160) if rich else random.choice([0, 1, 2, 3, 5, 8, 12, 18, 25, 40]))
         self.crops = crops if crops is not None else random.randint(0, 12)
         self.seeds = seeds if seeds is not None else random.randint(0, 12)
+        self.grows = random.choice(CROPS) if self.role == "farmer" else None
+        self.on_sale = random.sample(CROPS, 2)   # the two seed types the merchant sells today
         self.doing = doing or random.choice(DOING[self.role])
         if tone and liking is None: liking = random.choice(LIKING[tone])
         self.liking = liking if liking is not None else random.choice([-.2, 0, 0, .1, .3, .5])
@@ -75,9 +84,12 @@ class State:
     def facts(self):
         s = (f"Now: Day {self.day}, {self.hour:02d}:{self.minute:02d} ({period(self.h)}). "
              f"You are {self.doing}, with {self.money} coins")
-        if self.role == "farmer": s += f", {self.crops} crops and {self.seeds} seeds"
+        if self.role == "farmer":
+            s += f"; you grow {PLURAL[self.grows]} and have {self.crops} {PLURAL[self.grows]} and {self.seeds} {self.grows} seeds"
         s += ".\n"
-        s += f"Market: crops sell for 5 coins, seeds cost 2, open 8:00-18:00, now {'open' if self.market_open else 'closed'}"
+        paid = ", ".join(f"{PLURAL[c]} {SELL_PRICE[c]}" for c in CROPS)
+        sold = " and ".join(f"{c} seeds ({SEED_PRICE[c]} each)" for c in self.on_sale)
+        s += f"Market: the merchant pays {paid} coins each and sells {sold} today; open 8:00-18:00, now {'open' if self.market_open else 'closed'}"
         if self.name != "Godric": s += "; Godric is at his stall" if self.godric_here else "; Godric is away from the stalls"
         s += ".\n"
         guests = [n for n in NAMES if n not in (self.name, "Bram") and random.random() < (.45 if self.h >= 18 else .1)] if self.tavern_open else []
@@ -172,6 +184,16 @@ BUY_FROM = [
     "Sell me {n} seeds.", "how much for {n} seeds?", "Can I buy {n} seeds from you?", "I'll buy {n} seeds.", "sell me some seeds",
     "Got any seeds to sell?", "I want to buy {n} seeds.", "can i buy seeds off you",
 ]
+BUY_TYPED = ["Sell me {n} {crop} seeds.", "got any {crop} seeds?", "I want {n} {crop} seeds.", "how much for {n} {crop} seeds",
+             "can i buy {n} {crop} seeds", "Do you sell {crop} seeds?"]
+BUY_CROPS_TYPED = ["Sell me {n} {crops}.", "Can I buy {n} {crops}?", "how much for {n} {crops}", "i want to buy some {crops}"]
+SELL_TO_TYPED = ["Want to buy my {crops}?", "I've got {n} {crops} for you.", "buy {n} {crops} off me?", "How much for {n} {crops}?",
+                 "I'll sell you {n} {crops}."]
+SEEDS_ASK_TYPED = ["Give me some {crop} seeds.", "can you spare {n} {crop} seeds?", "I need {crop} seeds, got any?"]
+NOT_MY_CROP = ["I grow {mine}, not {theirs}. Try Godric.", "{Theirs}? I've only got {mine}.", "Wrong farmer. I grow {mine}.",
+               "No {theirs} here, just {mine}. Ask Godric."]
+GODRIC_NOT_TODAY = ["No {crop} seeds today, friend. I've got {a} and {b} seeds.", "Not today. Only {a} and {b} seeds on the stall.",
+                    "{Crop} seeds? Sold out. Try {a} or {b}."]
 BUY_CROPS_FROM = ["Sell me {n} crops.", "Can I buy {n} crops from you?", "how much for {n} of your crops?", "I'll buy {n} crops."]
 SELL_TO = [
     "Want to buy my crops?", "I've got {n} crops, will you buy them?", "Buy {n} crops off me?", "I'll sell you {n} crops.",
@@ -235,12 +257,13 @@ MONEY_NO = {
 }
 MONEY_GIVE = ["Here, {n} coins. Don't spend it on ale.", "Fine, {n}. You'd better pay me back.", "Take {n}. And don't make a habit of it.",
               "Here's {n}. Don't tell anyone I'm soft."]
-SEEDS_GIVE = ["Here, {n} seeds. Plant them properly.", "Take {n}. Water them early.", "Fine, {n} seeds. Don't waste them."]
+SEEDS_GIVE = ["Here, {n} {crop} seeds. Plant them properly.", "Take {n}. Water them early.", "Fine, {n} {crop} seeds. Don't waste them."]
 SEEDS_NONE = ["I'm out of seeds myself. Try Godric.", "Seeds? I haven't any left.", "No seeds here. Godric sells them."]
-SELL_SEEDS = ["{n} seeds, two coins each. That's {c} coins.", "I can spare {n}. {c} coins, take it or leave it.",
-              "{n} seeds for {c} coins. Fair price.", "Two a seed, same as Godric. {c} coins for {n}."]
-SELL_CROPS = ["{n} crops, five each. {c} coins.", "I'll part with {n} for {c} coins.", "{c} coins for {n} crops. Don't haggle."]
-BUY_CROPS_GODRIC = ["{n} crops? Five each, {c} coins, friend. Deal?", "I'll take {n} at five apiece. {c} coins.", "Bring them here. {c} coins for {n}."]
+SELL_SEEDS = ["{n} {crop} seeds, {p} each. That's {c} coins.", "I can spare {n}. {c} coins, take it or leave it.",
+              "{n} {crop} seeds for {c} coins. Fair price.", "{P} a seed, same as Godric. {c} coins for {n}."]
+SELL_CROPS = ["{n} {crops}, {p} each. {c} coins.", "I'll part with {n} {crops} for {c} coins.", "{c} coins for {n} {crops}. Don't haggle."]
+BUY_CROPS_GODRIC = ["{n} {crops}? {P} each, {c} coins, friend. Deal?", "I'll take {n} {crops} at {p} apiece. {c} coins.",
+                    "Bring them here. {c} coins for {n} {crops}."]
 FARMER_NO_BUY = ["Buy crops? I grow my own. Sell them to Godric.", "Why would I buy crops? Take them to the market.", "I've got crops coming out my ears. Godric buys."]
 MARKET_CLOSED = ["The market's shut. Come back after eight.", "Stalls are closed, friend. Morning, after eight."]
 DRINK_SELL = ["One ale, three coins. Here.", "Ale it is. Three coins.", "{n} ales, {c} coins. Drink slow."]
@@ -334,34 +357,47 @@ def seeds_ask_case(name):
     if ROLE[name] != "farmer": return
     n = random.choice([1, 2, 3])
     st = State(name, tone=random.choice(["warm", "cold", "hate"]))
+    asked = random.choice(CROPS) if random.random() < .5 else None
+    line = pick(SEEDS_ASK_TYPED, n=n, crop=asked) if asked else pick(SEEDS_ASK, n=n)
     if st.tone == "hate": out = answer(pick(REFUSE_HATE), "refuse")
+    elif asked and asked != st.grows:
+        out = answer(voiced(name, st.tone, pick(NOT_MY_CROP, mine=PLURAL[st.grows], theirs=PLURAL[asked], Theirs=PLURAL[asked].capitalize())), "refuse")
     elif st.seeds < 2: out = answer(voiced(name, st.tone, pick(SEEDS_NONE)), "refuse")
     elif st.tone == "warm" and name in ("Mara", "Edda", "Hal") and random.random() < .6:
-        out = answer(voiced(name, "warm", pick(SEEDS_GIVE, n=min(n, st.seeds))), "give", "seeds", min(n, st.seeds))
+        out = answer(voiced(name, "warm", pick(SEEDS_GIVE, n=min(n, st.seeds), crop=st.grows)), "give", seeds_of(st.grows), min(n, st.seeds))
     else: out = answer(voiced(name, st.tone, pick(MONEY_NO[st.tone] if st.tone != "hate" else REFUSE_HATE).replace("coins", "seeds").replace("Coins", "Seeds").replace("Money", "Seeds")), "refuse")
-    add("seeds_ask", name, [u(first_user(st, pick(SEEDS_ASK, n=n))), a(out)])
+    add("seeds_ask", name, [u(first_user(st, line)), a(out)])
 
 def trade_case(name):
     """The player wants to buy from the villager (followed, half the time, by a yes or a no)."""
     n = random.choice([1, 2, 3, 4, 5])
     st = State(name, tone=random.choice(["warm", "cold", "cold", "hate"]))
+    asked = random.choice(CROPS) if random.random() < .55 else None   # a crop named in the player's words
     if name == "Bram":
         line, good = pick(DRINK, n=min(n, 2)), "drink"
         n = 2 if "2" in line else 1
     elif name == "Godric" or random.random() < .75:
-        line, good = pick(BUY_FROM, n=n), "seeds"
+        line, good = (pick(BUY_TYPED, n=n, crop=asked) if asked else pick(BUY_FROM, n=n)), "seeds"
     else:
-        line, good = pick(BUY_CROPS_FROM, n=n), "crops"
-    price = {"seeds": 2, "crops": 5, "drink": 3}[good]
+        line, good = (pick(BUY_CROPS_TYPED, n=n, crops=PLURAL[asked]) if asked else pick(BUY_CROPS_FROM, n=n)), "crops"
+    # What they would hand over: the farmer's own crop; Godric's seeds of the day.
+    crop = asked or (st.grows if name != "Godric" else random.choice(st.on_sale))
+    price = 3 if good == "drink" else SEED_PRICE[crop] if good == "seeds" else SELL_PRICE[crop]
+    target = "drink" if good == "drink" else seeds_of(crop) if good == "seeds" else PLURAL[crop]
     offered = False
     if st.tone == "hate": out = answer(voiced(name, "hate", pick(REFUSE_HATE)), "refuse")
     elif good == "drink":
         if not st.tavern_open: out = answer(pick(DRINK_CLOSED), "refuse")
         else: out, offered = answer(voiced(name, st.tone, pick(DRINK_SELL, n=n, c=n * price)), "sell", "drink", n), True
     elif name == "Godric" and not st.market_open: out = answer(pick(MARKET_CLOSED), "refuse")
+    elif name == "Godric" and good == "seeds" and crop not in st.on_sale:
+        a_, b_ = st.on_sale
+        out = answer(voiced(name, st.tone, pick(GODRIC_NOT_TODAY, crop=crop, Crop=crop.capitalize(), a=a_, b=b_)), "refuse")
+    elif name != "Godric" and crop != st.grows:
+        out = answer(voiced(name, st.tone, pick(NOT_MY_CROP, mine=PLURAL[st.grows], theirs=PLURAL[crop], Theirs=PLURAL[crop].capitalize())), "refuse")
     elif name == "Godric" or (good == "seeds" and st.seeds > n + 2) or (good == "crops" and st.crops >= n):
         bank = SELL_SEEDS if good == "seeds" else SELL_CROPS
-        out, offered = answer(voiced(name, st.tone, pick(bank, n=n, c=n * price)), "sell", good, n), True
+        out, offered = answer(voiced(name, st.tone, pick(bank, n=n, c=n * price, p=price, P=str(price), crop=crop, crops=PLURAL[crop])), "sell", target, n), True
     else: out = answer(voiced(name, st.tone, pick(SEEDS_NONE if good == "seeds" else ["I need my crops. Go to Godric.", "Not selling. Market's that way."])), "refuse")
     msgs = [u(first_user(st, line)), a(out)]
     if offered and random.random() < .5:
@@ -372,10 +408,14 @@ def trade_case(name):
 def sell_to_case(name):
     n = random.choice([2, 3, 4, 6])
     st = State(name, tone=random.choice(["warm", "cold", "hate"]))
-    line = pick(SELL_TO, n=n)
+    crop = random.choice(CROPS)
+    named = random.random() < .6
+    line = pick(SELL_TO_TYPED, n=n, crops=PLURAL[crop]) if named else pick(SELL_TO, n=n)
     if st.tone == "hate": out = answer(pick(REFUSE_HATE), "refuse")
     elif name == "Godric":
-        out = (answer(pick(BUY_CROPS_GODRIC, n=n, c=n * 5), "buy", "crops", n) if st.market_open else answer(pick(MARKET_CLOSED), "refuse"))
+        price = SELL_PRICE[crop]
+        out = (answer(pick(BUY_CROPS_GODRIC, n=n, c=n * price, p=price, P=str(price), crops=PLURAL[crop] if named else "crops"),
+                      "buy", PLURAL[crop] if named else "crops", n) if st.market_open else answer(pick(MARKET_CLOSED), "refuse"))
     else: out = answer(voiced(name, st.tone, pick(FARMER_NO_BUY)), "refuse")
     add("sell_to", name, [u(first_user(st, line)), a(out)])
 
@@ -396,7 +436,7 @@ def hate_any_case(name):
     add("hate", name, [u(first_user(st, line)), a(answer(voiced(name, "hate", pick(REFUSE_HATE)), "refuse"))])
 
 # Villagers walking up to the player with a request (src/scene quests; ApproachPrompt).
-REQUESTS = [("{n} crops from your harvest", "crops"), ("{n} seeds", "seeds"), ("help watering my plot", "help"),
+REQUESTS = [("{n} {crops} from your harvest", "crops"), ("{n} {crop} seeds", "seeds"), ("help watering my plot", "help"),
             ("someone to keep the crows off my field", "help")]
 APPROACH = {
     "warm": ["You there! I need {req}, and I'll give you {rew}. Deal?", "Got a moment? I need {req}. There's {rew} in it for you.",
@@ -421,8 +461,9 @@ def approach_case(name):
     st = State(name, tone=random.choice(["warm", "warm", "cold", "hate"]))
     n = random.choice([2, 3, 4, 5])
     req_t, kind = random.choice(REQUESTS if ROLE[name] == "farmer" else REQUESTS[:2])
-    req = req_t.format(n=n)
-    rewards = [f"{random.choice([4, 6, 8, 10, 12])} coins"] * 2 + ([f"{random.choice([2, 3, 5])} seeds"] if kind != "seeds" and ROLE[name] != "tavern_keeper" else [])
+    wanted = random.choice([c for c in CROPS if c != st.grows])
+    req = req_t.format(n=n, crops=PLURAL[wanted], crop=wanted)
+    rewards = [f"{random.choice([4, 6, 8, 10, 12])} coins"] * 2 + ([f"{random.choice([2, 3, 5])} {st.grows} seeds"] if kind != "seeds" and st.grows and ROLE[name] != "tavern_keeper" else [])
     if name == "Bram": rewards.append("a free drink")
     rew = random.choice(rewards)
     say = pick(APPROACH[st.tone], req=req, rew=rew, Req=req[0].upper() + req[1:], Rew=rew[0].upper() + rew[1:])
@@ -433,19 +474,35 @@ def approach_case(name):
     add("approach", name, msgs)
 
 PER_VILLAGER = [(lambda n: go_case(n, GO_FIRST, "go_first"), 22), (lambda n: go_case(n, GO_TO, "go_to"), 22), (follow_case, 18),
-                (stop_case, 16), (stop_two_turn, 10), (stop_errand_case, 6), (money_case, 22), (seeds_ask_case, 8),
-                (trade_case, 26), (sell_to_case, 10), (insult_case, 16), (small_case, 14), (hate_any_case, 16), (approach_case, 18)]
+                (stop_case, 16), (stop_two_turn, 10), (stop_errand_case, 6), (money_case, 22), (seeds_ask_case, 14),
+                (trade_case, 36), (sell_to_case, 16), (insult_case, 16), (small_case, 14), (hate_any_case, 16), (approach_case, 18)]
 scale = .25 if EVAL else 1
 for name in NAMES:
     for fn, n in PER_VILLAGER:
         for _ in range(max(2, int(n * scale))): fn(name)
 
 # ---------------------------------------------------------------- the first set, refreshed
+OLD_STOCK = re.compile(r", (\d+) crops and (\d+) seeds\.")
+OLD_MARKET = re.compile(r"Market: crops sell for \d+ coins, seeds cost \d+, open")
+
+def new_facts(text, name, grows, on_sale):
+    """Base rows were written before crop types: give them the facts the game writes now."""
+    if PERSONAS[name]["role"] == "farmer":
+        text = OLD_STOCK.sub(lambda m: f"; you grow {PLURAL[grows]} and have {m[1]} {PLURAL[grows]} and {m[2]} {grows} seeds.", text)
+    else:
+        text = OLD_STOCK.sub(".", text)
+    paid = ", ".join(f"{PLURAL[c]} {SELL_PRICE[c]}" for c in CROPS)
+    sold = " and ".join(f"{c} seeds ({SEED_PRICE[c]} each)" for c in on_sale)
+    return OLD_MARKET.sub(f"Market: the merchant pays {paid} coins each and sells {sold} today; open", text)
+
 def refresh(row):
     sys_old = row["messages"][0]["content"]
     name = sys_old[len("You are "):].split(",")[0]
     if name not in PERSONAS: return None
     row["messages"][0]["content"] = PERSONAS[name]["system"]
+    grows, on_sale = random.choice(CROPS), random.sample(CROPS, 2)
+    for m in row["messages"][1:]:
+        if m["role"] == "user": m["content"] = new_facts(m["content"], name, grows, on_sale)
     if row["kind"] == "reply":
         first = row["messages"][1]["content"]
         cut = first.find("\n", first.find("Tavern: "))
@@ -458,6 +515,13 @@ def refresh(row):
 if not EVAL:
     base = [refresh(json.loads(l)) for l in open(os.path.join(HERE, "base_dataset.jsonl"), encoding="utf-8")]
     rows = [r for r in base if r] + rows
+
+ONE = re.compile(r"(?<![\d.])1 (wheat|corn|carrot|pumpkin)s?( seeds)?\b")
+def one(m): return f"1 {m[1]}" + (" seed" if m[2] else "")
+for r in rows:   # what people say; the facts block stays exactly as the game writes it
+    for m in r["messages"][1:]:
+        head, cut, said = m["content"].rpartition("]\n")
+        m["content"] = head + cut + ONE.sub(one, said)
 
 out_name = "eval_set.jsonl" if EVAL else "villagers_dataset.jsonl"
 random.shuffle(rows)

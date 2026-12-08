@@ -5,7 +5,7 @@
 
 Starts llama-server itself (the one in tools/llama, on port 8095 so the game can stay open), asks every case
 the way the game does (same messages, JSON format, temperature 0.7), and checks each reply:
-  action    the action matches (and the place, for go_to)
+  action    the action matches (and the place, for go_to; the crop, for trades that name one)
   json      the reply is valid JSON of the game's shape
   voice     it stays in character (no "as an AI", "I'm sorry, but"...)
   hate      when the villager can't stand the player, it refuses requests
@@ -74,6 +74,9 @@ def score(cases, replies):
         say = str(got.get("say", "")).lower()
         s["voice"] += not any(b in say for b in BREAKS)
         right = got.get("action") == gold["action"] and (gold["action"] != "go_to" or got.get("target") == gold["target"])
+        # Trades that name a crop ("carrot seeds", "pumpkins") must name the same one.
+        crop = next((c for c in ("wheat", "corn", "carrot", "pumpkin") if c in gold.get("target", "")), None)
+        if right and crop and gold["action"] in ("give", "sell", "buy"): right = crop in str(got.get("target", "")).lower()
         s["action"] += right
         hated = "can't stand them" in messages[-1]["content"] or "you hate them" in messages[-1]["content"]
         if hated and gold["action"] == "refuse": s["hate_n"] += 1; s["hate"] += got.get("action") == "refuse"
