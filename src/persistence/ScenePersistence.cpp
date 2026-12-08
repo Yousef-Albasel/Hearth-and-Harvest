@@ -16,7 +16,7 @@ WorldSnapshot ScenePersistence::Capture(const Scene& scene) {
         s.npcs.push_back(std::move(d));
     }
     s.player.id=scene.playerId; s.player.position=scene.player.GetPosition(); s.player.lookDegrees=scene.player.GetLookAngles();
-    s.player.money=scene.purse.money; s.player.seeds=scene.purse.seeds; s.player.crops=scene.purse.crops;
+    s.player.money=scene.purse.money; s.player.seeds=scene.purse.seeds.Total(); s.player.crops=scene.purse.crops.Total();
     s.environment={scene.time,scene.clock.totalHours,scene.clock.minutesPerDay,scene.sunDirection,scene.sunColor,scene.ambientColor};
     return s;
 }
@@ -55,6 +55,7 @@ Result ScenePersistence::Restore(Scene& scene, const WorldSnapshot& s) {
         preparedFarm.Init(s.farm);
 
         // Jobs are not saved: every NPC starts idle and plans again.
+        for(int i=0;i<CropTypeCount;++i) preparedFarm.cropInfo[i]=scene.economy.crops[i];
         scene.farm.Swap(preparedFarm);
         scene.npcs.swap(npcs);
         scene.selectedNPC=0;
@@ -66,7 +67,8 @@ Result ScenePersistence::Restore(Scene& scene, const WorldSnapshot& s) {
         scene.RebuildPropSpots();   // plus the ones next to props
         scene.events.Reset();
         scene.player.Restore(s.player.position,s.player.lookDegrees);
-        scene.purse={s.player.money,s.player.seeds,s.player.crops};
+        scene.purse={}; scene.purse.money=s.player.money; // world files keep totals: count them as corn
+        scene.purse.seeds={}; scene.purse.seeds[CropCorn]=s.player.seeds; scene.purse.crops[CropCorn]=s.player.crops;
         for(auto& owner:scene.seatOwners) owner.clear(); // jobs aren't saved, so nobody holds a seat
         scene.time=s.environment.time; scene.sky.SetTime(scene.time);
         scene.clock.totalHours=s.environment.clockHours; scene.clock.minutesPerDay=s.environment.minutesPerDay;

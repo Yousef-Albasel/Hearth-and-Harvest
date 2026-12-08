@@ -114,6 +114,7 @@ public:
     struct Quest {
         enum State { None, Walking, Asked, Accepted } state = None;
         std::string npcId, good;    // good: "crops" or "seeds"
+        int kind = CropCorn;        // which crop (environment/Goods.h)
         int amount = 0, reward = 0; // reward: coins
         double until = 0;           // game hours: give up walking / the job lapses
         bool handedOver = false;
@@ -128,8 +129,20 @@ public:
     std::vector<glm::vec3> marketSpots, marketLooks; // where customers stand at each stall, and what they face
     std::vector<glm::ivec2> marketTiles;           // the same spots as walkable tiles
     std::vector<glm::vec3> merchantSpots;          // the merchant's post at each stall
-    // The player's own coins, seeds and harvested crops (planting uses a seed; crops are sold to the merchant).
-    struct Purse { int money = 10, seeds = 8, crops = 0; } purse;
+    // The player's own coins, and seeds and harvested crops per crop type (environment/Goods.h).
+    // Planting uses a seed of the selected type (Q picks the next one); crops are sold to the merchant.
+    struct Purse {
+        int money = 10;
+        CropStock seeds{{3, 5, 0, 0}}, crops;  // wheat, corn, carrot, pumpkin
+        int selected = CropCorn;
+    } purse;
+    void NextSeed(int direction = 1);            // Q / mouse wheel: the next seed type the player has
+    std::string SeedLine() const;                // "Carrot seeds: 5"
+    std::string CropLine() const;                // "3 wheat, 2 pumpkins" ("" with none)
+    // The two seed types the merchant sells today (they change every day).
+    std::vector<int> SeedsOnSale() const;
+    int CropPrice(int type) const;               // what the merchant pays today (raiders' scarcity included)
+    int SeedPrice(int type) const;
     static constexpr float tradeReach = 3.0f;    // metres from the merchant (or a stall, for "closed")
     const NPC* Merchant() const;                 // nullptr when no persona has role "merchant"
     bool MerchantAtStall() const;                // market hours and he is standing at one of his posts
@@ -139,7 +152,7 @@ public:
     // E next to the merchant opens the trade panel; keys 1-4 pick a deal while it is open.
     bool tradeOpen = false;
     int tradeChoice = 0;                         // the highlighted deal (W/S or arrows move it, Enter or Space takes it)
-    struct Deal { std::string label; int coins; bool possible; };
+    struct Deal { std::string label; int coins; bool possible; int kind = -1, sell = 0, buy = 0; }; // sell -1: all crops
     std::vector<Deal> TradeDeals() const;        // sell all, sell 1, buy 1 seed, buy 5 seeds
     void Trade(int deal);
     int selectedNPC = 0; // the NPC the editor inspects and previews

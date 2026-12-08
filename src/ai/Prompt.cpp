@@ -1,5 +1,6 @@
 #include "ai/Prompt.h"
 #include "NPC/Persona.h"
+#include "environment/Goods.h"
 #include "Vendor/nlohmann/json.hpp"
 #include <algorithm>
 #include <cctype>
@@ -125,11 +126,14 @@ void CleanAction(NpcAction& a) {
         a.target = t;
         a.amount = 0;
     } else if (a.action == "give" || a.action == "sell" || a.action == "buy") {
-        if (oneOf({"seed"})) t = "seeds";
-        else if (oneOf({"crop", "corn", "harvest", "vegetables"})) t = "crops";
+        // Seeds and crops may name the crop: "carrot seeds", "pumpkins" (environment/Goods.h).
+        const int crop = FindCrop(t);
+        if (t.find("seed") != std::string::npos) t = crop >= 0 ? std::string(CropName(crop)) + " seeds" : "seeds";
+        else if (crop >= 0) t = CropPlural(crop);
+        else if (oneOf({"crop", "harvest", "vegetables", "produce"})) t = "crops";
         else if (oneOf({"coin", "money", "gold"})) t = "coins";
         else if (oneOf({"drinks", "ale", "beer", "cider", "wine"})) t = "drink";
-        if (!oneOf({"seeds", "crops", "coins", "drink"})) { a = {}; return; }
+        if (!oneOf({"seeds", "crops", "coins", "drink"}) && crop < 0) { a = {}; return; }
         a.target = t;
         a.amount = std::max(1, a.amount);
     } else if (a.action == "steal" || a.action == "report") {

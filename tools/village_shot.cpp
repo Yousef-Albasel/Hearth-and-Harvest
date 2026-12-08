@@ -160,7 +160,7 @@ void DayTest(Scene& scene, float hours, unsigned seed) {
     for (const auto& [id, since] : errandSince) if (scene.clock.totalHours - since > 3) { NPC* n = scene.FindNPC(id); std::printf("STUCK errand: %s (%s) for %.1f h: %s / %s\n", id.c_str(), n ? n->GetTraits().name.c_str() : "?", scene.clock.totalHours - since, n ? n->errand.c_str() : "", n ? n->CurrentJobText().c_str() : ""); }
     std::printf("failed jobs (everyone, all day):\n");
     for (const auto& [why, count] : fails) std::printf("  %3d  %s\n", count, why.c_str());
-    std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds, scene.purse.crops);
+    std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds.Total(), scene.purse.crops.Total());
 }
 }
 
@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
                 std::printf("quest: %s %s %d %s for %d coins | %s\n", states[scene.quest.state], scene.quest.npcId.c_str(), scene.quest.amount,
                             scene.quest.good.c_str(), scene.quest.reward, scene.QuestText().c_str());
                 for (const auto& l : scene.dialogue.Lines()) std::printf("   %s %s\n", l.fromPlayer ? ">" : "<", l.text.c_str());
-                std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds, scene.purse.crops);
+                std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds.Total(), scene.purse.crops.Total());
             }
             else if (cmd == "talk") { // talk <name>: open a conversation with a villager
                 std::string name; in >> name;
@@ -307,15 +307,33 @@ int main(int argc, char** argv) {
                     if (tile && tile->IsFarm()) { ++soil[int(tile->type)]; stages += tile->crop.growthStage; }
                 }
                 std::printf("state %s | player (%.1f, %.1f) coins %d seeds %d crops %d | soil", scene.clock.Label().c_str(),
-                    scene.player.GetPosition().x, scene.player.GetPosition().z, scene.purse.money, scene.purse.seeds, scene.purse.crops);
+                    scene.player.GetPosition().x, scene.player.GetPosition().z, scene.purse.money, scene.purse.seeds.Total(), scene.purse.crops.Total());
                 for (const auto& [type, n] : soil) std::printf(" t%d:%d", type, n);
                 std::printf(" stages %d | quest %d %s\n", stages, int(scene.quest.state), scene.quest.npcId.c_str());
                 for (auto& n : scene.npcs) std::printf("   %-6s (%.1f, %.1f) coins %d seeds %d crops %d barn %d hunger %.2f liking %.2f\n",
                     n->GetTraits().name.c_str(), n->GetPosition().x, n->GetPosition().z, n->GetTraits().money, n->GetTraits().seeds,
                     n->GetTraits().numCrops, n->GetStoredCrops(), n->GetNeeds().value[NeedHunger], scene.dialogue.Relationship(n->GetId()));
             }
+            else if (cmd == "trade") { // trade <deal>: open the merchant's panel and take a deal (1 = first row)
+                int deal = 1; in >> deal;
+                scene.tradeOpen = true;
+                for (const auto& d : scene.TradeDeals()) std::printf("   deal: %s (%+d)%s\n", d.label.c_str(), d.coins, d.possible ? "" : " (can't)");
+                scene.Trade(deal - 1);
+                scene.tradeOpen = false;
+                std::printf("trade: %s | seed in hand %s | %s\n", scene.interactionMessage.c_str(), scene.SeedLine().c_str(), scene.CropLine().c_str());
+            }
+            else if (cmd == "fields") { // fields: planted tiles per crop type and stage
+                std::map<std::string, int> count;
+                const auto& t = scene.farm.GetTerrain();
+                for (int z = 0; z < t.GetNumTiles(); ++z) for (int x = 0; x < t.GetNumTiles(); ++x) {
+                    const Tile* tile = t.GetTile(x, z);
+                    if (!tile || tile->type < TileType::Seeded || tile->type > TileType::Withered) continue;
+                    ++count[std::string(CropName(scene.farm.CropTypeAt(x, z))) + " type" + std::to_string(int(tile->type)) + " stage" + std::to_string(tile->crop.growthStage) + " every" + std::to_string(int(tile->crop.growthTime)) + "h"];
+                }
+                for (const auto& [k, n] : count) std::printf("   field %-34s %d\n", k.c_str(), n);
+            }
             else if (cmd == "daytest") { float h = 24; unsigned seed = 1; in >> h >> seed; DayTest(scene, h, seed); }
-            else if (cmd == "purse") { in >> scene.purse.money >> scene.purse.seeds >> scene.purse.crops; }
+            else if (cmd == "purse") { int seeds = 0, crops = 0; in >> scene.purse.money >> seeds >> crops; scene.purse.seeds = {}; scene.purse.crops = {}; scene.purse.seeds[CropCorn] = seeds; scene.purse.crops[CropCorn] = crops; }
             else if (cmd == "agree") { // agree <name> <action> <target> <amount> [player's words]: a reply to the player
                 std::string name, said; ai::NpcAction a; in >> name >> a.action >> a.target >> a.amount;
                 std::getline(in, said);
@@ -326,7 +344,7 @@ int main(int argc, char** argv) {
             else if (cmd == "where") { // where: each villager's job, errand and coins
                 for (auto& n : scene.npcs) std::printf("%s: %s | errand '%s' | coins %d seeds %d\n", n->GetTraits().name.c_str(),
                     n->CurrentJobText().c_str(), n->errand.c_str(), n->GetTraits().money, n->GetTraits().seeds);
-                std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds, scene.purse.crops);
+                std::printf("player: coins %d seeds %d crops %d\n", scene.purse.money, scene.purse.seeds.Total(), scene.purse.crops.Total());
             }
             else if (cmd == "player") { float x, z; in >> x >> z; scene.player.SetPosition({x, scene.farm.GetHeightAt(x, z), z}); }
             else if (cmd == "shot") {

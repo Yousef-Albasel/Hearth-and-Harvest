@@ -25,8 +25,10 @@ void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int
         menuOpen = justOpened = true; menuChoice = 0; menuNote.clear(); mouseWasDown = true;
     }
     DrawBubbles(scene, viewProjection);
-    Status({scene.clock.Label(), scene.purse.money, scene.purse.seeds, scene.purse.crops,
-            scene.dialogue.ModelReady() ? "" : scene.dialogue.ModelStatus()});
+    Status({scene.clock.Label(), scene.purse.money, scene.purse.seeds.Total(), scene.purse.crops.Total(),
+            scene.dialogue.ModelReady() ? "" : scene.dialogue.ModelStatus(), scene.SeedLine(), scene.CropLine()});
+    // The mouse wheel also picks the seed while walking about.
+    if (!menuOpen && !scene.dialogue.IsOpen() && !scene.tradeOpen && input.scroll != 0) scene.NextSeed(input.scroll > 0 ? -1 : 1);
     if (scene.tradeOpen) {
         const NPC* merchant = scene.Merchant();
         TradeView trade{merchant ? merchant->GetTraits().name + "\u2019s Stall" : std::string("Market"), {}};

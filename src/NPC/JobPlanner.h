@@ -1,6 +1,7 @@
 #pragma once
 #include "Action.h"
 #include "Persona.h"
+#include "environment/Goods.h"
 #include <glm/glm.hpp>
 #include <filesystem>
 #include <string>
@@ -16,7 +17,9 @@ std::vector<Job> PlanJobs(const NPCTraits& traits, const Farm& farm, glm::vec3 p
 
 // Village prices (coins) and opening hours, from assets/world/market.json. One crop type for now.
 struct Economy {
-    int seedPrice = 2, cropPrice = 5, drinkPrice = 3;
+    int seedPrice = 2, cropPrice = 5, drinkPrice = 3; // villagers' average prices (their planners)
+    // Per crop: seed and sale price, growth speed. market.json "crops": {"carrot": {"seed": 3, "sell": 7, "stageHours": 7}}.
+    CropInfo crops[CropTypeCount] = {{1, 3, 4}, {2, 5, 6}, {3, 7, 7}, {5, 12, 10}};
     int sellWhenHolding = 6;       // carried + barn crops that send a farmer to the market
     float sellAfterHour = 16;      // ...or any crops at all from this hour on
     float marketOpen = 8, marketClose = 18, tavernOpen = 10, tavernClose = 23;

@@ -55,8 +55,12 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
         if (wasActive && jump && !spaceDown && !trading) scene.player.Jump();
         if (wasActive && interact && !interactDown) scene.Interact();
         if (wasActive && talk && !talkDown) scene.Talk();
-        // Trade panel: 1-4 pick a deal.
-        for (int i = 0; i < 4; ++i) {
+        // Q: the next kind of seed to plant.
+        const bool seedKey = glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS;
+        if (wasActive && seedKey && !seedDown) scene.NextSeed();
+        seedDown = seedKey;
+        // Trade panel: 1-5 pick a deal.
+        for (int i = 0; i < 6; ++i) {
             const bool down = glfwGetKey(window, GLFW_KEY_1 + i) == GLFW_PRESS;
             if (wasActive && scene.tradeOpen && down && !dealDown[i]) scene.Trade(i);
             dealDown[i] = down;

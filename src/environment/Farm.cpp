@@ -183,7 +183,14 @@ void Farm::UpdateCropGrowth(float deltaTime)
     if (cropsChanged) CropsChanged();
 }
 
-InteractionResult Farm::Interact(float playerX, float playerZ)
+int Farm::CropTypeAt(int x, int z) const {
+    const Tile* tile = terrain.GetTile(x, z);
+    if (tile && tile->crop.kind >= 0 && tile->crop.kind < CropTypeCount) return tile->crop.kind;
+    const int area = FindCrop(CropAt(x, z));
+    return area >= 0 ? area : CropCorn;
+}
+
+InteractionResult Farm::Interact(float playerX, float playerZ, int seed)
 {
     InteractionResult result;
     
@@ -216,8 +223,10 @@ InteractionResult Farm::Interact(float playerX, float playerZ)
         tile->color = glm::vec3(0.38f, 0.25f, 0.12f);
         tile->crop = CropState();
         tile->crop.growthStage = 0;
+        tile->crop.kind = seed >= 0 && seed < CropTypeCount ? seed : CropTypeAt(tileX, tileZ);
+        tile->crop.growthTime = cropInfo[tile->crop.kind].stageHours;
         result.success = true;
-        result.message = "Planted seeds!";
+        result.message = std::string("Planted ") + CropName(tile->crop.kind) + " seeds!";
         result.newState = TileType::Seeded;
         break;
         

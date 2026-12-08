@@ -10,7 +10,11 @@ namespace {
 float Flat(glm::vec3 a, glm::vec3 b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
 std::mt19937& Rng() { static std::mt19937 r{std::random_device{}()}; return r; }
 int Roll(int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(Rng()); }
-std::string Count(int n, const std::string& good) { return std::to_string(n) + " " + (n == 1 ? good.substr(0, good.size() - 1) : good); }
+// "3 pumpkins", "2 carrot seeds", "1 wheat"
+std::string Goods(int n, const std::string& good, int kind) {
+    if (good == "seeds") return std::to_string(n) + " " + CropName(kind) + (n == 1 ? " seed" : " seeds");
+    return std::to_string(n) + " " + (n == 1 ? CropName(kind) : CropPlural(kind));
+}
 
 constexpr float kAskFrom = 8, kAskUntil = 18;  // villagers come asking in the daytime
 constexpr double kBetweenAsks = 2.5;           // game hours from one request to the next chance
@@ -21,7 +25,7 @@ constexpr float kNoAskBelow = -.6f;            // villagers who hate the player 
 std::string Scene::QuestText() {
     if (quest.state != Quest::Accepted) return "";
     const NPC* giver = FindNPC(quest.npcId);
-    return giver ? "Bring " + giver->GetTraits().name + " " + Count(quest.amount, quest.good) + " (" + std::to_string(quest.reward) + " coins)" : "";
+    return giver ? "Bring " + giver->GetTraits().name + " " + Goods(quest.amount, quest.good, quest.kind) + " (" + std::to_string(quest.reward) + " coins)" : "";
 }
 
 void Scene::EndQuest(const std::string& why) {
@@ -37,10 +41,10 @@ void Scene::QuestAnswer(NPC& npc, const std::string& said) {
     if (ai::SaysYes(said)) {
         quest.state = Quest::Accepted;
         quest.until = clock.totalHours + 10;
-        const std::string what = npc.GetTraits().name + " wants " + Count(quest.amount, quest.good) + " for " + std::to_string(quest.reward) + " coins";
+        const std::string what = npc.GetTraits().name + " wants " + Goods(quest.amount, quest.good, quest.kind) + " for " + std::to_string(quest.reward) + " coins";
         Log("Request taken: " + what);
         interactionMessage = "Request: " + what; messageTimer = 4;
-        dialogue.AddNote("(You agree to bring " + npc.GetTraits().name + " " + Count(quest.amount, quest.good) + ".)");
+        dialogue.AddNote("(You agree to bring " + npc.GetTraits().name + " " + Goods(quest.amount, quest.good, quest.kind) + ".)");
     } else {
         dialogue.AdjustRelationship(npc.GetId(), -.03f);
         EndQuest("You turn down " + npc.GetTraits().name + "'s request");
@@ -51,15 +55,21 @@ void Scene::StartQuest(NPC& npc) {
     quest = {};
     quest.npcId = npc.GetId();
     quest.good = npc.GetTraits().IsKeeper() || Roll(0, 1) ? "crops" : "seeds";
+    // Something they don't grow themselves (the keeper wants anything for the kitchen).
+    const auto& plot = npc.GetTraits().farm;
+    const int own = npc.GetTraits().IsFarmer() && plot.width > 0 ? farm.CropTypeAt(plot.x + plot.width / 2, plot.z + plot.height / 2) : -1;
+    do quest.kind = Roll(0, CropTypeCount - 1); while (quest.kind == own);
     quest.amount = Roll(2, 4);
-    quest.reward = std::min(npc.GetTraits().money, quest.amount * (quest.good == "crops" ? 6 : 3) + Roll(0, 2)); // over the market price
+    const auto& info = economy.crops[quest.kind];
+    const int each = quest.good == "crops" ? info.sellPrice + 1 + info.sellPrice / 3 : info.seedPrice + 1; // over the market price
+    quest.reward = std::min(npc.GetTraits().money, quest.amount * each + Roll(0, 2));
     quest.state = Quest::Walking;
     quest.until = clock.totalHours + kWalkFor;
     npc.ClearJobs();
     dialogue.LeaveChat(*this, npc.GetId());
     npc.errand = "ask the traveller for help";
-    npc.SetPlanNote("wants " + Count(quest.amount, quest.good) + " from the traveller");
-    Log(npc.GetTraits().name + " comes to ask you for " + Count(quest.amount, quest.good));
+    npc.SetPlanNote("wants " + Goods(quest.amount, quest.good, quest.kind) + " from the traveller");
+    Log(npc.GetTraits().name + " comes to ask you for " + Goods(quest.amount, quest.good, quest.kind));
 }
 
 void Scene::UpdateQuests() {
@@ -92,7 +102,7 @@ void Scene::UpdateQuests() {
             if (dialogue.IsOpen() || tradeOpen) return; // wait for the player to finish
             giver->ClearJobs();
             giver->errand = "ask the traveller for help";
-            const std::string request = Count(quest.amount, quest.good) + (quest.good == "crops" ? " from your harvest" : "");
+            const std::string request = Goods(quest.amount, quest.good, quest.kind) + (quest.good == "crops" ? " from your harvest" : "");
             dialogue.OpenApproach(*this, *giver, ai::ApproachPrompt(dialogue.WorldFacts(*this, *giver), dialogue.Relationship(giver->GetId()),
                                                                      request, std::to_string(quest.reward) + " coins"));
             if (!dialogue.IsOpen()) { EndQuest(""); return; }
@@ -132,12 +142,12 @@ void Scene::UpdateQuests() {
     // Accepted: hand the goods over by talking to them; give up after a while.
     if (clock.totalHours > quest.until) {
         dialogue.AdjustRelationship(giver->GetId(), -.08f);
-        dialogue.RememberDeed(*this, giver->GetId(), "the traveller promised you " + Count(quest.amount, quest.good) + " and never brought them", 5);
-        EndQuest("You never brought " + giver->GetTraits().name + " the " + quest.good);
+        dialogue.RememberDeed(*this, giver->GetId(), "the traveller promised you " + Goods(quest.amount, quest.good, quest.kind) + " and never brought them", 5);
+        EndQuest("You never brought " + giver->GetTraits().name + " the " + (quest.good == "seeds" ? std::string(CropName(quest.kind)) + " seeds" : std::string(CropPlural(quest.kind))));
         return;
     }
     if (!dialogue.IsOpen() || dialogue.TalkingTo() != quest.npcId) return;
-    int& have = quest.good == "crops" ? purse.crops : purse.seeds;
+    int& have = (quest.good == "crops" ? purse.crops : purse.seeds)[quest.kind];
     if (have < quest.amount || quest.handedOver) return;
     quest.handedOver = true;
     have -= quest.amount;
@@ -146,9 +156,9 @@ void Scene::UpdateQuests() {
     if (quest.good == "crops") t.numCrops += quest.amount; else t.seeds += quest.amount;
     t.money = std::max(0, t.money - quest.reward);
     dialogue.AdjustRelationship(giver->GetId(), .15f);
-    dialogue.RememberDeed(*this, giver->GetId(), "the traveller brought you the " + Count(quest.amount, quest.good) +
+    dialogue.RememberDeed(*this, giver->GetId(), "the traveller brought you the " + Goods(quest.amount, quest.good, quest.kind) +
                                                  " you asked for, and you paid " + std::to_string(quest.reward) + " coins", 6);
-    dialogue.AddNote("(You hand over " + Count(quest.amount, quest.good) + ". " + giver->GetTraits().name + " pays you " +
+    dialogue.AddNote("(You hand over " + Goods(quest.amount, quest.good, quest.kind) + ". " + giver->GetTraits().name + " pays you " +
                      std::to_string(quest.reward) + " coins.)");
     EndQuest("Request done: " + giver->GetTraits().name + " paid you " + std::to_string(quest.reward) + " coins");
 }

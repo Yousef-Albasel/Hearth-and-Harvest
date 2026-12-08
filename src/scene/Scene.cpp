@@ -242,6 +242,7 @@ void Scene::Init() {
     std::string economyError;
     economy=LoadEconomy("../assets/world/market.json", economyError);
     if(!economyError.empty()) Log("Market prices unavailable, using defaults: " + economyError);
+    for(int i=0;i<CropTypeCount;++i) farm.cropInfo[i]=economy.crops[i];
     for(const auto& prop:village.props) {
         if(AddProp(prop.model,prop.position,prop.yaw,prop.scale,prop.position.y).empty()) Log("Skipped prop: " + prop.model);
     }
@@ -609,26 +610,65 @@ std::string Scene::TradeHint() const {
     if (FlatDistance(merchant->GetPosition(), player.GetPosition()) < 8) return "Walk up to " + name + " to trade";
     return name + " is at the other stall";
 }
+int Scene::CropPrice(int type) const {
+    return std::max(1, int(std::round(economy.crops[std::clamp(type, 0, CropTypeCount - 1)].sellPrice * events.CropPriceFactor(*this))));
+}
+int Scene::SeedPrice(int type) const {
+    return std::max(1, int(std::round(economy.crops[std::clamp(type, 0, CropTypeCount - 1)].seedPrice * events.SeedPriceFactor(*this))));
+}
+std::vector<int> Scene::SeedsOnSale() const {
+    // Two of the crop types each day, different from one day to the next.
+    const int day = clock.Day();
+    const int a = (day * 3) % CropTypeCount;
+    int b = (a + 1 + day % 3) % CropTypeCount;
+    if (b == a) b = (a + 1) % CropTypeCount;
+    return {a, b};
+}
+std::string Scene::SeedLine() const {
+    return CropLabel(purse.selected) + " seeds: " + std::to_string(purse.seeds[purse.selected]);
+}
+std::string Scene::CropLine() const {
+    std::string line;
+    for (int i = 0; i < CropTypeCount; ++i) {
+        if (purse.crops[i] <= 0) continue;
+        line += (line.empty() ? "" : ", ") + std::to_string(purse.crops[i]) + " " + (purse.crops[i] == 1 ? CropName(i) : CropPlural(i));
+    }
+    return line;
+}
+void Scene::NextSeed(int direction) {
+    const int step = direction < 0 ? CropTypeCount - 1 : 1;
+    // The next type the player has seeds of (every type in turn when they have none).
+    for (int i = 1; i <= CropTypeCount; ++i) {
+        const int type = (purse.selected + step * i) % CropTypeCount;
+        if (purse.seeds[type] > 0 || purse.seeds.Total() == 0) { purse.selected = type; break; }
+    }
+    interactionMessage = SeedLine(); messageTimer = 1.5f;
+}
 std::vector<Scene::Deal> Scene::TradeDeals() const {
-    const int crop = std::max(1, int(std::round(economy.cropPrice * events.CropPriceFactor(*this))));
-    const int seed = std::max(1, int(std::round(economy.seedPrice * events.SeedPriceFactor(*this))));
-    return {
-        {"Sell all crops (" + std::to_string(purse.crops) + ")", purse.crops * crop, purse.crops > 0},
-        {"Sell 1 crop", crop, purse.crops > 0},
-        {"Buy 1 seed", -seed, purse.money >= seed},
-        {"Buy 5 seeds", -5 * seed, purse.money >= 5 * seed},
-    };
+    int value = 0;
+    for (int i = 0; i < CropTypeCount; ++i) value += purse.crops[i] * CropPrice(i);
+    const std::string line = CropLine();
+    std::vector<Deal> deals{{"Sell all crops" + (line.empty() ? std::string() : " (" + line + ")"), value, purse.crops.Total() > 0, -1, -1, 0}};
+    for (int type : SeedsOnSale()) {
+        const int seed = SeedPrice(type);
+        deals.push_back({"Buy 1 " + std::string(CropName(type)) + " seed", -seed, purse.money >= seed, type, 0, 1});
+        deals.push_back({"Buy 5 " + std::string(CropName(type)) + " seeds", -5 * seed, purse.money >= 5 * seed, type, 0, 5});
+    }
+    return deals;
 }
 void Scene::Trade(int deal) {
     const auto deals = TradeDeals();
     if (!tradeOpen || deal < 0 || deal >= int(deals.size()) || !deals[deal].possible) return;
-    const int seed = std::max(1, int(std::round(economy.seedPrice * events.SeedPriceFactor(*this))));
-    const int cropPrice = std::max(1, int(std::round(economy.cropPrice * events.CropPriceFactor(*this))));
-    const int sold = deal == 0 ? purse.crops : deal == 1 ? 1 : 0, bought = deal == 2 ? 1 : deal == 3 ? 5 : 0;
-    purse.crops -= sold; purse.seeds += bought;
-    purse.money += sold * cropPrice - bought * seed;
-    interactionMessage = sold ? "Sold " + std::to_string(sold) + (sold == 1 ? " crop" : " crops") + " for " + std::to_string(sold * cropPrice) + " coins"
-                              : "Bought " + std::to_string(bought) + (bought == 1 ? " seed" : " seeds") + " for " + std::to_string(bought * seed) + " coins";
+    const Deal& d = deals[deal];
+    purse.money += d.coins;
+    if (d.sell < 0) {
+        interactionMessage = "Sold " + CropLine() + " for " + std::to_string(d.coins) + " coins";
+        purse.crops = {};
+    } else {
+        purse.seeds[d.kind] += d.buy;
+        if (purse.seeds[purse.selected] == 0 || purse.seeds.Total() == d.buy) purse.selected = d.kind; // hold what was just bought
+        interactionMessage = "Bought " + std::to_string(d.buy) + " " + CropName(d.kind) + (d.buy == 1 ? " seed" : " seeds") + " for " + std::to_string(-d.coins) + " coins";
+    }
     messageTimer = 2.5f; Log(interactionMessage);
 }
 void Scene::Interact() {
@@ -644,16 +684,21 @@ void Scene::Interact() {
     if (NPC* npc = TalkTarget(false)) { dialogue.Open(*this, *npc); return; }
     if (PlayerAtMarket()) { say(TradeHint()); return; }
     const TileType before = farm.GetTileTypeAt(p.x, p.z);
-    if (before == TileType::Plot && farm.IsOnFarmPlot(p.x, p.z) && purse.seeds <= 0) {
-        say("No seeds. Buy some at the market stalls.");
+    if (before == TileType::Plot && farm.IsOnFarmPlot(p.x, p.z) && purse.seeds[purse.selected] <= 0) {
+        say(purse.seeds.Total() > 0 ? "No " + std::string(CropName(purse.selected)) + " seeds. [Q] picks another kind."
+                                    : "No seeds. Buy some at the market stalls.");
         return;
     }
-    const auto result = farm.Interact(p.x, p.z);
-    if (result.success && before == TileType::Plot) --purse.seeds;
+    int tx = -1, tz = -1;
+    farm.GetTerrain().WorldToTile(p.x, p.z, tx, tz);
+    const int harvested = tx >= 0 ? farm.CropTypeAt(tx, tz) : CropCorn; // before the harvest clears the tile
+    const auto result = farm.Interact(p.x, p.z, purse.selected);
+    if (result.success && before == TileType::Plot) --purse.seeds[purse.selected];
     if (result.success && before == TileType::Grown) {
-        ++purse.crops;
-        int tx, tz;
-        if (farm.GetTerrain().WorldToTile(p.x, p.z, tx, tz)) events.PlayerHarvested(*this, tx, tz);
+        ++purse.crops[harvested];
+        say(std::string("Harvested ") + (harvested == CropPumpkin || harvested == CropCarrot ? "a " : "some ") + CropName(harvested) + "!");
+        if (tx >= 0) events.PlayerHarvested(*this, tx, tz);
+        return;
     }
     if (!result.message.empty()) say(result.message);
 }

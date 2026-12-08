@@ -50,12 +50,18 @@ std::string Dialogue::WorldFacts(const Scene& scene, const NPC& npc) const {
     const auto& e = scene.economy;
     std::string s = "Now: " + scene.clock.Label() + " (" + Period(hour) + "). ";
     s += "You are " + Doing(npc) + ", with " + std::to_string(npc.GetTraits().money) + " coins";
-    if (npc.GetTraits().IsFarmer()) s += ", " + std::to_string(npc.GetTraits().numCrops + npc.GetStoredCrops()) + " crops and " +
-                                       std::to_string(npc.GetTraits().seeds) + " seeds";
+    const auto& plot = npc.GetTraits().farm;
+    if (npc.GetTraits().IsFarmer() && plot.width > 0) {
+        const int crop = scene.farm.CropTypeAt(plot.x + plot.width / 2, plot.z + plot.height / 2);
+        s += "; you grow " + std::string(CropPlural(crop)) + " and have " + std::to_string(npc.GetTraits().numCrops + npc.GetStoredCrops()) + " " +
+             CropPlural(crop) + " and " + std::to_string(npc.GetTraits().seeds) + " " + CropName(crop) + " seeds";
+    }
     s += ".\n";
     const NPC* merchant = scene.Merchant();
-    s += "Market: crops sell for " + std::to_string(e.cropPrice) + " coins, seeds cost " + std::to_string(e.seedPrice) +
-         ", open " + std::to_string(int(e.marketOpen)) + ":00-" + std::to_string(int(e.marketClose)) + ":00, now " +
+    std::string paid, sold;
+    for (int i = 0; i < CropTypeCount; ++i) paid += (i ? ", " : "") + std::string(CropPlural(i)) + " " + std::to_string(e.crops[i].sellPrice);
+    for (int type : scene.SeedsOnSale()) sold += (sold.empty() ? "" : " and ") + std::string(CropName(type)) + " seeds (" + std::to_string(e.crops[type].seedPrice) + " each)";
+    s += "Market: the merchant pays " + paid + " coins each and sells " + sold + " today; open " + std::to_string(int(e.marketOpen)) + ":00-" + std::to_string(int(e.marketClose)) + ":00, now " +
          (e.MarketOpen(hour) ? "open" : "closed");
     if (merchant && merchant != &npc) s += std::string("; ") + merchant->GetTraits().name + (scene.MerchantAtStall() ? " is at his stall" : " is away from the stalls");
     s += ".\n";
@@ -459,8 +465,12 @@ void Dialogue::SaveHour(Scene& scene) {
         db.SetInventory(npc->GetId(), "crops", npc->GetTraits().numCrops + npc->GetStoredCrops());
     }
     db.SetInventory("player", "coins", scene.purse.money);
-    db.SetInventory("player", "seeds", scene.purse.seeds);
-    db.SetInventory("player", "crops", scene.purse.crops);
+    db.SetInventory("player", "seeds", scene.purse.seeds.Total());
+    db.SetInventory("player", "crops", scene.purse.crops.Total());
+    for (int i = 0; i < CropTypeCount; ++i) {
+        db.SetInventory("player", std::string(CropName(i)) + " seeds", scene.purse.seeds[i]);
+        db.SetInventory("player", CropPlural(i), scene.purse.crops[i]);
+    }
     db.SetFact("time", scene.clock.Label(), now);
     db.SetFact("price.crop", std::to_string(scene.economy.cropPrice), now);
     db.SetFact("price.seed", std::to_string(scene.economy.seedPrice), now);

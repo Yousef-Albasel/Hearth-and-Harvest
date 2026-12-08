@@ -67,8 +67,8 @@ void GameHUD::BeginFrame(int width, int height, double time) {
 void GameHUD::EndFrame() { painter.End(); }
 
 
-// Top right: a sun or moon with the time and day, a gold rule, then the player's coins
-// (only money for now; seeds and crops show elsewhere). A laurel sprig hangs off its left edge.
+// Top right: a sun or moon with the time and day, a gold rule, then the player's coins, the seed
+// in hand and the harvest carried. A laurel sprig hangs off its left edge.
 void GameHUD::Status(const StatusView& view) {
     const std::string& label = view.clock; // "Day 3, 08:15"
     const size_t comma = label.find(", ");
@@ -80,10 +80,15 @@ void GameHUD::Status(const StatusView& view) {
     const float pad = 18 * s, gap = 10 * s, icon = std::round(bold.lineHeight * 1.05f);
     const std::string coins = std::to_string(view.money) + (view.money == 1 ? " coin" : " coins");
     const float coinIcon = std::round(body.lineHeight * .85f);
-    const float rowW = coinIcon + 8 * s + painter.TextWidth(FontId::Body, coins);
+    float rowW = coinIcon + 8 * s + painter.TextWidth(FontId::Body, coins);
+    const auto& small = painter.GetFont(FontId::Small);
+    const float keyW = std::round(small.lineHeight + 3 * s) + 8 * s;
+    if (!view.seedLine.empty()) rowW = std::max(rowW, coinIcon + 8 * s + painter.TextWidth(FontId::Body, view.seedLine) + 10 * s + keyW);
+    if (!view.cropLine.empty()) rowW = std::max(rowW, coinIcon + 8 * s + painter.TextWidth(FontId::Body, view.cropLine));
+    const int extraRows = int(!view.seedLine.empty()) + int(!view.cropLine.empty());
     const float headW = icon + gap + painter.TextWidth(FontId::Bold, time) + gap * 1.4f + painter.TextWidth(FontId::Body, day);
     const float w = std::round(std::max(rowW, headW) + pad * 2);
-    const float h = std::round(pad * 1.2f + bold.lineHeight + 14 * s + body.lineHeight + pad * .9f);
+    const float h = std::round(pad * 1.2f + bold.lineHeight + 14 * s + body.lineHeight * (1 + extraRows) + 6 * s * extraRows + pad * .9f);
     const glm::vec2 max{painter.Width() - 20 * s, 18 * s + h}, min{max.x - w, 18 * s};
     art::Sprig(painter, {min.x + 6 * s, min.y + h * .62f}, 3.14159f * .95f, 34 * s, .9f, s, art::Rgb(150, 178, 82), art::Rgb(78, 110, 44));
     art::Sprig(painter, {min.x + 6 * s, min.y + h * .62f}, 3.14159f * 1.15f, 26 * s, -.6f, s, art::Rgb(150, 178, 82), art::Rgb(78, 110, 44));
@@ -102,6 +107,19 @@ void GameHUD::Status(const StatusView& view) {
     x = std::round((min.x + max.x - rowW) * .5f);
     art::Coin(painter, {x + coinIcon * .5f, rowY + body.lineHeight * .5f}, coinIcon);
     painter.Text(FontId::Body, {x + coinIcon + 8 * s, rowY + s}, coins, Rgb(244, 208, 126));
+    // The seed in hand (Q picks another) and the harvest carried.
+    float lineY = rowY + body.lineHeight + 6 * s;
+    if (!view.seedLine.empty()) {
+        art::SeedBag(painter, {x + coinIcon * .5f, lineY + body.lineHeight * .5f}, coinIcon * 1.1f);
+        const float tx = x + coinIcon + 8 * s;
+        const float tw = painter.Text(FontId::Body, {tx, lineY + s}, view.seedLine, Cream);
+        KeyCap({tx + tw + 10 * s, lineY + (body.lineHeight - small.lineHeight - 3 * s) * .5f}, "Q", .85f);
+        lineY += body.lineHeight + 6 * s;
+    }
+    if (!view.cropLine.empty()) {
+        art::Wheat(painter, {x + coinIcon * .5f, lineY + body.lineHeight * .5f}, coinIcon * 1.1f);
+        painter.Text(FontId::Body, {x + coinIcon + 8 * s, lineY + s}, view.cropLine, Rgb(246, 234, 210, .85f));
+    }
     if (!view.modelStatus.empty())
         painter.Text(FontId::Small, {max.x - painter.TextWidth(FontId::Small, view.modelStatus), max.y + 12 * s}, view.modelStatus, Muted);
 }

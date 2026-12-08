@@ -76,6 +76,14 @@ Economy LoadEconomy(const std::filesystem::path& file, std::string& error) {
         e.sellWhenHolding = std::max(1, price(j, "sellWhenHolding", e.sellWhenHolding));
         e.sellAfterHour = std::clamp(j.value("sellAfterHour", e.sellAfterHour), 0.0f, 24.0f);
         hours(j, e.marketOpen, e.marketClose);
+        if(j.contains("crops")) for(int i=0;i<CropTypeCount;++i) {
+            if(!j.at("crops").contains(CropName(i))) continue;
+            const auto& c=j.at("crops").at(CropName(i));
+            auto& info=e.crops[i];
+            info.seedPrice=std::max(1,price(c,"seed",info.seedPrice));
+            info.sellPrice=std::max(1,price(c,"sell",info.sellPrice));
+            info.stageHours=std::clamp(c.value("stageHours",info.stageHours),.5f,48.0f);
+        }
         if(j.contains("tavern")) {
             e.drinkPrice = price(j.at("tavern"), "drinkPrice", e.drinkPrice);
             hours(j.at("tavern"), e.tavernOpen, e.tavernClose);

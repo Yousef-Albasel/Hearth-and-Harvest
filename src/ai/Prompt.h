@@ -23,7 +23,7 @@ std::string StayInCharacterNudge(const NPCTraits& traits);
 // ---- Tier 2: every conversational reply is one JSON object (locked format, see docs/llm-villagers.md) ----
 //   {"say": "spoken words", "action": "say_only", "target": "", "amount": 0}
 // actions: say_only | go_to | follow_player | stop | give | sell | buy | refuse | steal | report
-//   go_to: target tavern|market|plaza|home|field|barn     give/sell/buy: target seeds|crops|coins|drink, amount
+//   go_to: target tavern|market|plaza|home|field|barn     give/sell/buy: target seeds|crops|coins|drink, or a crop: "carrot seeds", "pumpkins", amount
 //   steal: target stall|player|<villager name>            report: target <villager name> (the wrongdoer)
 // ---- Tier 3: once a game hour a villager decides on its own (DecisionPrompt) ----
 //   {"thought": "one short private reason", "action": "...", "target": "", "amount": 0}

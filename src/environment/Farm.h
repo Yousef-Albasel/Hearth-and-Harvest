@@ -4,6 +4,7 @@
 #include "FoliageManager.h"
 #include "engine/aabb.h"
 #include "environment/Prop.h"
+#include "environment/Goods.h"
 #include <string>
 
 struct InteractionResult {
@@ -24,6 +25,10 @@ public:
         for (const auto& a : cropAreas) if (x >= a.x && z >= a.z && x < a.x + a.width && z < a.z + a.height) return a.crop;
         return none;
     }
+    // The crop planted at a tile, or else the one its field grows (corn outside any field).
+    int CropTypeAt(int x, int z) const;
+    // Growth speed per crop (from market.json); set by the scene.
+    CropInfo cropInfo[CropTypeCount];
     ~Farm();
     Farm(const Farm&) = delete;
     Farm& operator=(const Farm&) = delete;
@@ -66,7 +71,8 @@ public:
     bool IsInBounds(float worldX, float worldZ) const;
     float GetWorldSize() const;
     
-    InteractionResult Interact(float playerX, float playerZ);
+    // E on a tile: till, plant (seed: CropType; -1 plants the field's crop), water, harvest or clear.
+    InteractionResult Interact(float playerX, float playerZ, int seed = -1);
     TileType GetTileTypeAt(float worldX, float worldZ) const;
     bool IsOnFarmPlot(float worldX, float worldZ) const;
     std::string GetTileStatusText(float worldX, float worldZ) const;

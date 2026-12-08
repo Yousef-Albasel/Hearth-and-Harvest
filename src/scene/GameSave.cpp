@@ -12,7 +12,7 @@
 using Json = nlohmann::json;
 
 namespace {
-constexpr int kSaveVersion = 1;
+constexpr int kSaveVersion = 2; // 2: seeds, crops and planted tiles per crop type
 Json Vec(glm::vec3 v) { return Json::array({v.x, v.y, v.z}); }
 glm::vec3 Vec(const Json& j, glm::vec3 fallback) {
     if (!j.is_array() || j.size() != 3) return fallback;
@@ -34,8 +34,10 @@ bool Scene::SaveGame(std::string& message) {
     j["savedAt"] = Today();
     j["clock"] = {{"totalHours", clock.totalHours}, {"minutesPerDay", clock.minutesPerDay}, {"time", time}};
     const glm::vec2 look = player.GetLookAngles();
+    Json seeds = Json::object(), crops = Json::object();
+    for (int i = 0; i < CropTypeCount; ++i) { seeds[CropName(i)] = purse.seeds[i]; crops[CropName(i)] = purse.crops[i]; }
     j["player"] = {{"position", Vec(player.GetPosition())}, {"look", {look.x, look.y}},
-                   {"coins", purse.money}, {"seeds", purse.seeds}, {"crops", purse.crops}};
+                   {"coins", purse.money}, {"seeds", seeds}, {"crops", crops}, {"seedInHand", CropName(purse.selected)}};
     Json villagers = Json::array();
     for (const auto& npc : npcs) {
         const auto& t = npc->GetTraits();
@@ -55,12 +57,13 @@ bool Scene::SaveGame(std::string& message) {
         const Tile* tile = terrain.GetTile(x, z);
         if (!tile || !tile->IsFarm()) continue;
         const auto& c = tile->crop;
-        tiles.push_back({x, z, int(tile->type), c.growthTimer, c.waterLevel, c.timeSinceWatered, c.growthStage});
+        tiles.push_back({x, z, int(tile->type), c.growthTimer, c.waterLevel, c.timeSinceWatered, c.growthStage,
+                         c.kind >= 0 ? CropName(c.kind) : ""});
     }
     j["farm"] = {{"gridSize", n}, {"tiles", tiles}};
     // A request the player has taken on (one still being asked is dropped: the talk isn't saved).
     if (quest.state == Quest::Accepted)
-        j["quest"] = {{"npc", quest.npcId}, {"good", quest.good}, {"amount", quest.amount}, {"reward", quest.reward}, {"until", quest.until}};
+        j["quest"] = {{"npc", quest.npcId}, {"good", quest.good}, {"crop", CropName(quest.kind)}, {"amount", quest.amount}, {"reward", quest.reward}, {"until", quest.until}};
     j["nextQuestAt"] = nextQuestAt;
 
     std::error_code ec;
@@ -104,7 +107,17 @@ bool Scene::LoadGame(std::string& message) {
         const Json look = p.value("look", Json::array({-90, 0}));
         const glm::vec3 position = Vec(p.value("position", Json()), player.GetPosition());
         player.Restore(position, {look[0].get<float>(), look[1].get<float>()});
-        purse = {p.value("coins", purse.money), p.value("seeds", purse.seeds), p.value("crops", purse.crops)};
+        purse.money = p.value("coins", purse.money);
+        // Per crop type ({"carrot": 3, ...}); saves from before crop types hold one number: corn.
+        const auto stock = [](const Json& v, CropStock& out) {
+            if (v.is_number_integer()) { out = {}; out[CropCorn] = std::max(0, v.get<int>()); return; }
+            if (!v.is_object()) return;
+            out = {};
+            for (int i = 0; i < CropTypeCount; ++i) out[i] = std::max(0, v.value(CropName(i), 0));
+        };
+        if (p.contains("seeds")) stock(p["seeds"], purse.seeds);
+        if (p.contains("crops")) stock(p["crops"], purse.crops);
+        purse.selected = std::max(0, FindCrop(p.value("seedInHand", std::string("corn"))));
 
         for (const Json& v : j.value("villagers", Json::array())) {
             NPC* npc = FindNPC(v.value("id", ""));
@@ -131,6 +144,8 @@ bool Scene::LoadGame(std::string& message) {
                 crop.waterLevel = t.at(4).get<float>();
                 crop.timeSinceWatered = t.at(5).get<float>();
                 crop.growthStage = t.at(6).get<int>();
+                crop.kind = t.size() > 7 ? FindCrop(t.at(7).get<std::string>()) : -1;
+                if (crop.kind >= 0) crop.growthTime = economy.crops[crop.kind].stageHours;
                 const int type = t.at(2).get<int>();
                 if (type < int(TileType::Plot) || type > int(TileType::Withered)) continue;
                 farm.RestoreTile(t.at(0).get<int>(), t.at(1).get<int>(), TileType(type), crop);
@@ -143,6 +158,7 @@ bool Scene::LoadGame(std::string& message) {
                 quest.state = Quest::Accepted;
                 quest.npcId = q.value("npc", "");
                 quest.good = q.value("good", "crops");
+                quest.kind = std::max(0, FindCrop(q.value("crop", std::string("corn"))));
                 quest.amount = q.value("amount", 1);
                 quest.reward = q.value("reward", 0);
                 quest.until = q.value("until", clock.totalHours + 10);

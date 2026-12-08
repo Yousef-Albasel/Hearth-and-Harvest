@@ -1,7 +1,13 @@
 {
-  "_comment": "Fixed village prices in coins. One crop type for now. See docs/market-and-tavern.md.",
+  "_comment": "Fixed village prices in coins. seedPrice/cropPrice: what villagers plan with. crops: per crop type, the seed price, what the merchant pays for one, and game hours per growth stage (three stages to ripe). Turnip and melon have field models too and can be added in src/environment/Goods.h. See docs/market-and-tavern.md.",
   "seedPrice": 2,
   "cropPrice": 5,
+  "crops": {
+    "wheat":   { "seed": 1, "sell": 3,  "stageHours": 4 },
+    "corn":    { "seed": 2, "sell": 5,  "stageHours": 6 },
+    "carrot":  { "seed": 3, "sell": 7,  "stageHours": 7 },
+    "pumpkin": { "seed": 5, "sell": 12, "stageHours": 10 }
+  },
   "open": [8, 18],
   "sellWhenHolding": 6,
   "sellAfterHour": 16,

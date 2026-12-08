@@ -21,6 +21,7 @@ struct CropState {
     float witherTime = 12.0f;       // Game hours without water before withering
     float timeSinceWatered = 0.0f;  // Game hours since last watering
     int growthStage = 0;            // 0=seed, 1=sprout, 2=mid, 3=full
+    int kind = -1;                  // CropType planted here (environment/Goods.h); -1: the field's crop
 };
 
 struct Tile

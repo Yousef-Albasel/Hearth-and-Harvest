@@ -108,7 +108,7 @@ void RegisterSceneInspectors(std::vector<EditorObject>& objects) {
             int taken = 0;
             for (const auto& owner : c.scene.seatOwners) taken += !owner.empty();
             ImGui::Text("Tavern seats: %d of %d taken", taken, int(c.scene.seatOwners.size()));
-            ImGui::Text("Player: %d coins, %d seeds, %d crops", c.scene.purse.money, c.scene.purse.seeds, c.scene.purse.crops);
+            ImGui::Text("Player: %d coins, %d seeds, %d crops", c.scene.purse.money, c.scene.purse.seeds.Total(), c.scene.purse.crops.Total());
             ImGui::TextDisabled("Prices: assets/world/market.json (read at start).");
         }
         if (Section("Village life")) {

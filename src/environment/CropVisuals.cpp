@@ -67,7 +67,7 @@ std::vector<PropModels::Batch> BuildCropBatches(const Farm& farm, PropModels& mo
     for (int z = 0; z < n; ++z) for (int x = 0; x < n; ++x) {
         const Tile* tile = terrain.GetTile(x, z);
         CropLook look;
-        if (!tile || !LookFor(*tile, farm.CropAt(x, z), look)) continue;
+        if (!tile || !LookFor(*tile, CropName(farm.CropTypeAt(x, z)), look)) continue;
         const auto* model = models.Get(look.model);
         if (!model) continue;
         const float baseScale = models.ScaleToFit(look.model, 0, look.height);

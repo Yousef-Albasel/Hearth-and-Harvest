@@ -382,21 +382,50 @@ bool Scene::SendTo(NPC& npc, const std::string& target) {
 }
 
 namespace {
-// Coins and goods of a villager, or of the player (npc null). Crops: carried first, then the barn.
-int Have(Scene& scene, NPC* npc, const std::string& good) {
-    if (!npc) return good == "coins" ? scene.purse.money : good == "seeds" ? scene.purse.seeds : good == "crops" ? scene.purse.crops : 0;
-    const auto& t = npc->GetTraits();
-    return good == "coins" ? t.money : good == "seeds" ? t.seeds : good == "crops" ? t.numCrops + npc->GetStoredCrops() : 0;
+// A good named in conversation: "coins", "drink", or seeds/crops of one crop type (-1: unnamed).
+struct Good { std::string base; int crop = -1; };
+Good ParseGood(const std::string& text) {
+    Good g{text, FindCrop(text)};
+    if (text.find("seed") != std::string::npos) g.base = "seeds";
+    else if (text == "coins" || text == "drink") g.base = text;
+    else g.base = "crops";
+    return g;
 }
-void Add(Scene& scene, NPC* npc, const std::string& good, int n) {
+// The crop a villager grows (their seeds and harvest are of this kind); corn for those without a field.
+int VillagerCrop(Scene& scene, const NPC& npc) {
+    const auto& plot = npc.GetTraits().farm;
+    if (!npc.GetTraits().IsFarmer() || plot.width <= 0) return CropCorn;
+    return scene.farm.CropTypeAt(plot.x + plot.width / 2, plot.z + plot.height / 2);
+}
+// Coins and goods of a villager, or of the player (npc null). Crops: carried first, then the barn.
+// A villager's seeds and crops count as the crop they grow; the player's are kept per type.
+int Have(Scene& scene, NPC* npc, const Good& good) {
     if (!npc) {
-        int& v = good == "coins" ? scene.purse.money : good == "seeds" ? scene.purse.seeds : scene.purse.crops;
-        v = std::max(0, v + n);
+        if (good.base == "coins") return scene.purse.money;
+        if (good.base == "drink") return 0;
+        const CropStock& stock = good.base == "seeds" ? scene.purse.seeds : scene.purse.crops;
+        return good.crop >= 0 ? stock[good.crop] : stock.Total();
+    }
+    const auto& t = npc->GetTraits();
+    if (good.base == "coins") return t.money;
+    if (good.base == "drink") return 0;
+    if (good.crop >= 0 && good.crop != VillagerCrop(scene, *npc)) return 0; // they don't grow that
+    return good.base == "seeds" ? t.seeds : t.numCrops + npc->GetStoredCrops();
+}
+void Add(Scene& scene, NPC* npc, const Good& good, int n) {
+    if (!npc) {
+        if (good.base == "coins") { scene.purse.money = std::max(0, scene.purse.money + n); return; }
+        CropStock& stock = good.base == "seeds" ? scene.purse.seeds : scene.purse.crops;
+        if (n >= 0) {
+            stock[good.crop >= 0 ? good.crop : CropCorn] += n;
+            if (good.base == "seeds" && scene.purse.seeds[scene.purse.selected] == 0) scene.purse.selected = good.crop >= 0 ? good.crop : CropCorn;
+        }
+        else stock.Take(-n, good.crop);
         return;
     }
     auto& t = npc->EditTraits();
-    if (good == "coins") t.money = std::max(0, t.money + n);
-    else if (good == "seeds") t.seeds = std::max(0, t.seeds + n);
+    if (good.base == "coins") t.money = std::max(0, t.money + n);
+    else if (good.base == "seeds") t.seeds = std::max(0, t.seeds + n);
     else if (n >= 0) t.numCrops += n;
     else {
         const int carried = std::min(t.numCrops, -n);
@@ -404,47 +433,55 @@ void Add(Scene& scene, NPC* npc, const std::string& good, int n) {
         npc->SetStoredCrops(npc->GetStoredCrops() - (-n - carried));
     }
 }
-std::string Count(int n, const std::string& good) {
-    if (good == "coins") return std::to_string(n) + (n == 1 ? " coin" : " coins");
-    if (good == "seeds") return std::to_string(n) + (n == 1 ? " seed" : " seeds");
-    if (good == "drink") return n == 1 ? "a drink" : std::to_string(n) + " drinks";
+std::string Count(int n, const Good& good) {
+    if (good.base == "coins") return std::to_string(n) + (n == 1 ? " coin" : " coins");
+    if (good.base == "drink") return n == 1 ? "a drink" : std::to_string(n) + " drinks";
+    if (good.base == "seeds") return std::to_string(n) + (good.crop >= 0 ? " " + std::string(CropName(good.crop)) : "") + (n == 1 ? " seed" : " seeds");
+    if (good.crop >= 0) return std::to_string(n) + " " + (n == 1 ? CropName(good.crop) : CropPlural(good.crop));
     return std::to_string(n) + (n == 1 ? " crop" : " crops");
 }
 }
 
-void Scene::Exchange(NPC& npc, const std::string& kind, const std::string& good, int amount, NPC* other) {
+void Scene::Exchange(NPC& npc, const std::string& kind, const std::string& goodName, int amount, NPC* other) {
     const std::string name = npc.GetTraits().name, otherName = other ? other->GetTraits().name : "you";
-    const int price = good == "seeds" ? std::max(1, int(std::round(economy.seedPrice * events.SeedPriceFactor(*this))))
-                    : good == "crops" ? std::max(1, int(std::round(economy.cropPrice * events.CropPriceFactor(*this))))
-                    : good == "drink" ? economy.drinkPrice : 0;
+    Good good = ParseGood(goodName);
+    // Unnamed seeds or crops: a villager hands over what they grow; the player, their biggest pile.
+    NPC* giver = kind == "buy" ? other : &npc;
+    if (good.crop < 0 && (good.base == "seeds" || good.base == "crops")) {
+        if (giver) good.crop = VillagerCrop(*this, *giver);
+        else good.crop = good.base == "seeds" ? (purse.seeds[purse.selected] > 0 ? purse.selected : purse.seeds.Most()) : purse.crops.Most();
+    }
+    const int price = good.base == "seeds" ? SeedPrice(good.crop) : good.base == "crops" ? CropPrice(good.crop)
+                    : good.base == "drink" ? economy.drinkPrice : 0;
+    const Good coins{"coins", -1};
     amount = std::clamp(amount, 1, 20);
     std::string done;
-    if (good == "drink") {
+    if (good.base == "drink") {
         // Only the keeper pours; a drink isn't kept, it is paid for (sell) or on the house (give).
         if (!npc.GetTraits().IsKeeper() || kind == "buy") done = "";
         else if (kind == "give") done = name + " pours " + otherName + " " + Count(amount, good) + " on the house";
         else {
-            const int n = std::min(amount, Have(*this, other, "coins") / price);
+            const int n = std::min(amount, Have(*this, other, coins) / price);
             if (n > 0) {
-                Add(*this, other, "coins", -n * price); Add(*this, &npc, "coins", n * price);
-                done = name + " pours " + otherName + " " + Count(n, good) + " for " + Count(n * price, "coins");
+                Add(*this, other, coins, -n * price); Add(*this, &npc, coins, n * price);
+                done = name + " pours " + otherName + " " + Count(n, good) + " for " + Count(n * price, coins);
             }
         }
     } else if (kind == "give") {
         const int n = std::min(amount, Have(*this, &npc, good));
         if (n > 0) { Add(*this, &npc, good, -n); Add(*this, other, good, n); done = name + " gives " + otherName + " " + Count(n, good); }
-    } else if (good != "coins") {
+    } else if (good.base != "coins") {
         NPC* seller = kind == "sell" ? &npc : other;
         NPC* buyer = kind == "sell" ? other : &npc;
-        const int n = std::min({amount, Have(*this, seller, good), Have(*this, buyer, "coins") / price});
+        const int n = std::min({amount, Have(*this, seller, good), Have(*this, buyer, coins) / price});
         if (n > 0) {
             Add(*this, seller, good, -n); Add(*this, buyer, good, n);
-            Add(*this, buyer, "coins", -n * price); Add(*this, seller, "coins", n * price);
-            done = kind == "sell" ? name + " sells " + otherName + " " + Count(n, good) + " for " + Count(n * price, "coins")
-                                  : name + " buys " + Count(n, good) + " from " + otherName + " for " + Count(n * price, "coins");
+            Add(*this, buyer, coins, -n * price); Add(*this, seller, coins, n * price);
+            done = kind == "sell" ? name + " sells " + otherName + " " + Count(n, good) + " for " + Count(n * price, coins)
+                                  : name + " buys " + Count(n, good) + " from " + otherName + " for " + Count(n * price, coins);
         }
     }
-    if (done.empty()) { Log(name + " agreed to " + kind + " " + good + " but couldn't"); return; }
+    if (done.empty()) { Log(name + " agreed to " + kind + " " + goodName + " but couldn't"); return; }
     Log(done);
     if (!other) { interactionMessage = done; messageTimer = 3; }
 }
@@ -465,7 +502,12 @@ void Scene::CarryOutActions() {
         if (!npc) continue;
         NPC* other = request.other.empty() ? nullptr : FindNPC(request.other);
         if (!request.other.empty() && !other) continue;
-        const auto& a = request.action;
+        ai::NpcAction a = request.action;
+        // "seeds" or "crops" without a kind: take the crop the player named ("sell me 3 carrot seeds").
+        if ((a.target == "seeds" || a.target == "crops") && FindCrop(request.said) >= 0) {
+            const int crop = FindCrop(request.said);
+            a.target = a.target == "seeds" ? std::string(CropName(crop)) + " seeds" : CropPlural(crop);
+        }
         const std::string name = npc->GetTraits().name;
         const bool toPlayer = request.other.empty();
         if (toPlayer && !request.said.empty()) QuestAnswer(*npc, request.said);
