@@ -53,10 +53,65 @@ float noise(vec2 p) {
 }
 
 
-// Detect if this fragment is a farm plot (brown soil) vs grass (green)
+// Detect if a tile color is a farm plot (brown soil) vs grass (green)
 bool isFarmPlot(vec3 col) {
     // Farm plots have low green channel relative to red, and low blue
     return (col.g < 0.4 && col.r > 0.15);
+}
+
+// ---- Tile colors, one texel per tile (Terrain::UploadTileMap) ----
+uniform sampler2D tileMap;
+uniform int tileGrid;      // tiles per side
+uniform float tileSize;    // world units per tile
+uniform float tileOrigin;  // world x/z of the map's first tile corner
+
+vec3 TileColor(ivec2 t) {
+    return texelFetch(tileMap, clamp(t, ivec2(0), ivec2(tileGrid - 1)), 0).rgb;
+}
+
+// Ground color at a point, from the tile under it and the three tiles around its nearest corner.
+// Grass, paths and other ground blend broadly into each other over half a tile, as before.
+// Soil keeps its own shape: it meets everything else over a thin, slightly uneven soft edge,
+// so a field reads as tilled tiles instead of a smudge, and grass color stays off the soil.
+//   soilMask:   how much of this point is soil (0..1)
+//   soilColor:  the color of the soil here
+//   groundColor: the color of the non-soil ground here
+void GroundAt(vec2 worldXZ, out float soilMask, out vec3 soilColor, out vec3 groundColor) {
+    vec2 p = (worldXZ - tileOrigin) / tileSize;
+    vec2 cell = floor(p);
+    vec2 f = p - cell;
+    ivec2 own = ivec2(cell);
+    ivec2 side = ivec2(f.x < 0.5 ? -1 : 1, f.y < 0.5 ? -1 : 1);
+    vec2 d = min(f, 1.0 - f); // distance to the nearest x and z tile edges, in tiles (0..0.5)
+
+    vec3 c[4];
+    c[0] = TileColor(own);
+    c[1] = TileColor(own + ivec2(side.x, 0));
+    c[2] = TileColor(own + ivec2(0, side.y));
+    c[3] = TileColor(own + side);
+    float s[4];
+    for (int i = 0; i < 4; ++i) s[i] = isFarmPlot(c[i]) ? 1.0 : 0.0;
+
+    // Broad blend (a tent over each tile): this tile's weight goes from 1 in its middle to 0.5 at its edge.
+    vec2 wide = 0.5 + d;
+    // Thin blend for soil edges: full weight until just short of the edge. The band wobbles a little
+    // along the edge so it doesn't look ruled; it is a function of world position, so both tiles agree.
+    float band = 0.13 * (0.6 + 0.4 * noise(worldXZ * 1.7)); // noise is 0..2: band 0.08..0.18 tiles
+    vec2 thin = 0.5 + 0.5 * vec2(smoothstep(0.0, band, d.x), smoothstep(0.0, band, d.y));
+
+    vec4 ww = vec4(wide.x * wide.y, (1.0 - wide.x) * wide.y, wide.x * (1.0 - wide.y), (1.0 - wide.x) * (1.0 - wide.y));
+    vec4 wt = vec4(thin.x * thin.y, (1.0 - thin.x) * thin.y, thin.x * (1.0 - thin.y), (1.0 - thin.x) * (1.0 - thin.y));
+
+    soilMask = 0.0; soilColor = vec3(0.0);
+    float groundWeight = 0.0; groundColor = vec3(0.0);
+    for (int i = 0; i < 4; ++i) {
+        soilMask += wt[i] * s[i];
+        soilColor += wt[i] * s[i] * c[i];
+        groundWeight += ww[i] * (1.0 - s[i]);
+        groundColor += ww[i] * (1.0 - s[i]) * c[i];
+    }
+    soilColor = soilMask > 0.0 ? soilColor / soilMask : c[0];
+    groundColor = groundWeight > 0.0 ? groundColor / groundWeight : c[0];
 }
 
 // ---- Shared lighting (same block in terrain, grass, crop, flower, model and water shaders) ----
@@ -126,9 +181,11 @@ void main()
     vec3 N = normalize(fragNormal);
 
     vec2 uv = fragPos.xz;
-    vec3 albedo;
-    
-    if (isFarmPlot(fragColor)) {
+    float soilMask; vec3 soilColor, groundColor;
+    GroundAt(uv, soilMask, soilColor, groundColor);
+
+    vec3 soilAlbedo = vec3(0.0);
+    if (soilMask > 0.0) {
         // === FARM PLOT RENDERING ===
         // Tilled soil with furrow lines
         float furrows = sin(uv.x * 12.0) * 0.5 + 0.5;
@@ -144,38 +201,39 @@ void main()
         pebbles = smoothstep(0.6, 0.7, pebbles);
         
         // Base soil color with variation
-        vec3 darkSoil = fragColor * 0.8;
-        vec3 lightSoil = fragColor * 1.15;
-        vec3 pebblyColor = fragColor * vec3(1.1, 1.05, 0.95);
+        vec3 darkSoil = soilColor * 0.8;
+        vec3 lightSoil = soilColor * 1.15;
+        vec3 pebblyColor = soilColor * vec3(1.1, 1.05, 0.95);
         
-        albedo = mix(darkSoil, lightSoil, soilDetail);
-        albedo = mix(albedo, darkSoil * 0.85, furrows * 0.4); // Furrow shadows
-        albedo = mix(albedo, pebblyColor, pebbles * 0.2);
+        soilAlbedo = mix(darkSoil, lightSoil, soilDetail);
+        soilAlbedo = mix(soilAlbedo, darkSoil * 0.85, furrows * 0.4); // Furrow shadows
+        soilAlbedo = mix(soilAlbedo, pebblyColor, pebbles * 0.2);
         
         // Moisture shimmer for wet soil (darker colors indicate wet)
-        if (fragColor.r < 0.28) {
+        if (soilColor.r < 0.28) {
             // Wet soil - add slight sheen
             float wetShimmer = pow(max(dot(N, normalize(lightDir + viewDir)), 0.0), 16.0);
-            albedo += vec3(0.03) * wetShimmer;
-            albedo *= 0.92; // Darken slightly when wet
+            soilAlbedo += vec3(0.03) * wetShimmer;
+            soilAlbedo *= 0.92; // Darken slightly when wet
         }
         
         // Withered plot indicator (higher red, brownish)
-        if (fragColor.r > 0.38 && fragColor.g < 0.35) {
+        if (soilColor.r > 0.38 && soilColor.g < 0.35) {
             // Add cracked earth pattern
             float crackNoise = noise(uv * 8.0);
             float cracks = smoothstep(0.45, 0.5, crackNoise);
-            albedo = mix(albedo, albedo * 0.7, cracks * 0.5);
+            soilAlbedo = mix(soilAlbedo, soilAlbedo * 0.7, cracks * 0.5);
         }
         
         // Grown plot (greenish tint)
-        if (fragColor.g > 0.45) {
+        if (soilColor.g > 0.45) {
             // Rich fertile look
             float fertility = noise(uv * 10.0) * 0.15;
-            albedo += vec3(-0.02, fertility, -0.01);
+            soilAlbedo += vec3(-0.02, fertility, -0.01);
         }
     }
-    else {
+    vec3 grassAlbedo = vec3(0.0);
+    if (soilMask < 1.0) {
         // === GRASS RENDERING ===
         // Procedural grass leaf detail on the ground
         float blade1 = noise(uv * 8.0 + vec2(0.0, fragPos.x * 0.3));
@@ -188,16 +246,17 @@ void main()
         float leaves = max(leafShape, leafShape2);
 
         // Color mixing
-        vec3 darkGreen = fragColor * 0.85;
-        vec3 lightGreen = fragColor * 1.1;
-        vec3 warmGreen = fragColor * vec3(1.05, 1.0, 0.9);
+        vec3 darkGreen = groundColor * 0.85;
+        vec3 lightGreen = groundColor * 1.1;
+        vec3 warmGreen = groundColor * vec3(1.05, 1.0, 0.9);
         
-        albedo = mix(darkGreen, lightGreen, grassDetail);
+        grassAlbedo = mix(darkGreen, lightGreen, grassDetail);
         float leafHighlight = smoothstep(0.55, 0.7, leaves);
-        albedo = mix(albedo, warmGreen, leafHighlight * 0.3);
+        grassAlbedo = mix(grassAlbedo, warmGreen, leafHighlight * 0.3);
         float gaps = smoothstep(0.3, 0.35, grassDetail);
-        albedo = mix(albedo * 0.9, albedo, gaps);
+        grassAlbedo = mix(grassAlbedo * 0.9, grassAlbedo, gaps);
     }
+    vec3 albedo = mix(grassAlbedo, soilAlbedo, soilMask);
 
     // Lighting: hemisphere ambient + sun with shadows
     float shadow = SunShadow(fragPos, N, lightDir);
