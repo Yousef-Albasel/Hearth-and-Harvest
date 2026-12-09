@@ -21,3 +21,4 @@ assets/*setup*.exe
 
 # Packaged game (tools/package.ps1)
 dist/
+tools/finetune/eval_report.txt
