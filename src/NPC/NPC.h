@@ -61,6 +61,10 @@ class NPC{
         std::string emoteClip;      // a short gesture (wave, argue, talk) over everything else
         float emoteTimer = 0;
         struct MovementClips { std::string run, carry, tired, sitDown, standUp; } movementClips;
+        // Cross-fade between clips (Render): the clip shown last frame, and the one fading out.
+        std::string shownClip, fadeClip;
+        double shownClipTime = 0, fadeClipTime = 0, fadeStart = 0;
+        bool shownLoop = true, fadeLoop = true;
 
         Skeleton skeleton;
         StateMachine sm;
@@ -180,7 +184,12 @@ class NPC{
         const Chores& GetChores() const { return chores; }
         const DailyGoal& GetDailyGoal() const { return goal; }
         void SetDailyGoal(DailyGoal value) { goal = std::move(value); } // hook for an LLM's daily plan
-        void PassTime(float gameHours, double now) { clockNow = now; needs.Pass(gameHours, hidden); }
+        void PassTime(float gameHours, double now) {
+            clockNow = now;
+            const bool resting = activityHours > 0 && (activity.type == JobType::Rest || activity.seated ||
+                activity.type == JobType::VisitTavern || activity.type == JobType::Eat);
+            needs.Pass(gameHours, hidden, resting);
+        }
         const std::string& GetPlanNote() const { return planNote; }
         void SetPlanNote(std::string note) { planNote = std::move(note); }
         void SetMovementClips(MovementClips clips) { movementClips = std::move(clips); }

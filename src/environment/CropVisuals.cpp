@@ -27,6 +27,7 @@ const CropKind Kinds[] = {
     {"carrot", "nature/kenney/crop_carrot.glb", "nature/kenney/crop_carrot.glb", .45f},
     {"turnip", "nature/kenney/crop_turnip.glb", "nature/kenney/crop_turnip.glb", .45f},
     {"melon", "nature/kenney/crop_melon.glb", "nature/kenney/crop_melon.glb", .5f},
+    {"cabbage", "props/kenney_food/cabbage.glb", "props/kenney_food/cabbage.glb", .38f}, // Kenney Food Kit, CC0
 };
 
 bool LookFor(const Tile& tile, const std::string& crop, CropLook& look) {

@@ -18,7 +18,10 @@
 //   spots    each activity kind with a free spot (bench, fishing, chopping wood...): need fills,
 //            overdue chores, persona likes, minus the walk
 //   protect  crows or a fox on the villager's own field
-//   rest     the fallback: a short rest at home
+//   rest     rest at home, longer the more tired; an empty energy bar makes it win over work
+//   store    carrying crops: take the crate to the barn (other plans drop it there first)
+// Each need adds urge (grows as it drains) and, below 0.3, a steep "critical" bonus
+// (Needs::Critical), so a starving or exhausted villager always looks after itself first.
 // The daily goal (an LLM hook, see Needs.h) adds its bonus to the matching option.
 
 struct SpotOffer {        // the nearest free spot of one kind

@@ -26,6 +26,8 @@ struct ActivityKind {
 //   "hang"    hangs upright from the fist (bucket, bag)
 //   "upright" stands upright in the palm (mug)
 //   "shaft"   runs through the fist; the head end points "down", "up", "forward" or "forward-up"
+//   "carry"   held in both arms in front of the chest, between the palms (a crate); `length`
+//             is its width. Standing still, it is set down on the ground in front of the villager.
 struct HandProp {
     std::string model;               // asset path under assets/
     std::string side = "R";          // "R" or "L" hand

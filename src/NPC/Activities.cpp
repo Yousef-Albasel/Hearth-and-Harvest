@@ -54,6 +54,7 @@ ActivityLibrary LoadActivities(const std::filesystem::path& file, std::string& e
             for (const auto& [key, prop] : j.at("jobProps").items()) lib.jobProps[key] = prop.get<std::string>();
         if (j.contains("props"))
             for (const auto& [id, p] : j.at("props").items()) {
+                if (!p.is_object()) continue; // "_comment" entries
                 HandProp prop;
                 prop.model = p.at("model").get<std::string>();
                 prop.side = p.value("side", prop.side) == "L" ? "L" : "R";

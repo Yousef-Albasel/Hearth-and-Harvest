@@ -13,5 +13,6 @@ Each folder also holds the license file that came with its pack.
 | `animals/misc/crow.glb` | crow (the "Bird" model, recolored black, converted from .blend) | "Bird" ([opengameart.org/content/bird](https://opengameart.org/content/bird)) | CC0 |
 | `nature/pond/` | cattails, water lily, swamp calla (converted FBX to GLB, atlas scaled to 512 px) | Asset Quest, Free Lowpoly Pond Kit ([opengameart.org/content/free-lowpoly-pond-kit](https://opengameart.org/content/free-lowpoly-pond-kit)) | CC0 |
 | `props/made/fishing_rod.glb` | fishing rod | made for this project in Blender | CC0 |
+| `props/made/crate_*.glb` | harvest crates, one per crop | made for this project with `tools/make_crates.py`: a slatted crate plus Kenney Food Kit and Nature Kit crops (above) | CC0 |
 
 Conversions used Blender 4.3 (`blender -b`): import, optional recolor or atlas texture, export GLB.

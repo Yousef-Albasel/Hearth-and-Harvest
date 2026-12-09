@@ -281,7 +281,7 @@
       { "model": "box_open", "along": -5.1, "lateral": 9.2, "yawDeg": 20 },
       { "model": "chest", "along": 4.4, "lateral": 4.2, "yawDeg": 10 }
     ],
-    "crops": ["wheat", "corn", "pumpkin", "carrot"]
+    "crops": ["wheat", "corn", "pumpkin", "carrot", "cabbage", "turnip", "melon"]
   },
   "player": { "path": "south", "along": 9 },
   "models": {

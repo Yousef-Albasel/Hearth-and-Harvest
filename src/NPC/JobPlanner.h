@@ -19,7 +19,7 @@ std::vector<Job> PlanJobs(const NPCTraits& traits, const Farm& farm, glm::vec3 p
 struct Economy {
     int seedPrice = 2, cropPrice = 5, drinkPrice = 3; // villagers' average prices (their planners)
     // Per crop: seed and sale price, growth speed. market.json "crops": {"carrot": {"seed": 3, "sell": 7, "stageHours": 7}}.
-    CropInfo crops[CropTypeCount] = {{1, 3, 4}, {2, 5, 6}, {3, 7, 7}, {5, 12, 10}};
+    CropInfo crops[CropTypeCount] = {{1, 3, 4}, {2, 5, 6}, {3, 7, 7}, {5, 12, 10}, {2, 6, 5}, {4, 10, 9}, {3, 8, 8}};
     int sellWhenHolding = 6;       // carried + barn crops that send a farmer to the market
     float sellAfterHour = 16;      // ...or any crops at all from this hour on
     float marketOpen = 8, marketClose = 18, tavernOpen = 10, tavernClose = 23;

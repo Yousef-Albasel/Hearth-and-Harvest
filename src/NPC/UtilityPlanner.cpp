@@ -69,6 +69,10 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
         const float deficit = 1 - c.needs.value[need];
         return deficit * std::sqrt(deficit) * c.drives.weight[need];
     };
+    // On top of urge: 0 while a need is fine, rising steeply to 1 as it empties (Needs::Critical).
+    // Weighted so an empty need outscores any errand, the farm or the tavern (about 1.9 at most).
+    const auto crit = [&](int need) { return c.needs.Critical(need) * c.drives.weight[need]; };
+    const float exhausted = c.needs.Exhaustion(); // hungry or worn out: work can wait
     const auto like = [&](const std::string& id) {
         const auto it = c.drives.likes.find(id);
         return it == c.drives.likes.end() ? 0.0f : it->second;
@@ -83,8 +87,9 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
     // Sleep: forced late at night, likely in the evening when tired.
     if (home && (hour >= 22 || hour < 6))
         add("sleep", "Sleep", 10, {Stay(JobType::Sleep, places.home, 0, places.homeLook, 6)});
-    else if (home && hour >= 20)
-        add("sleep", "Go to bed early", .3f + urge(NeedEnergy) * 1.6f, {Stay(JobType::Sleep, places.home, 0, places.homeLook, 6)});
+    else if (home && (hour >= 20 || (hour >= 18 && c.needs.value[NeedEnergy] < .15f)))
+        add("sleep", "Go to bed early", .3f + urge(NeedEnergy) * 1.6f + crit(NeedEnergy) * 2.0f,
+            {Stay(JobType::Sleep, places.home, 0, places.homeLook, 6)});
 
     // Eat (and drink): the tavern, or a meal at home.
     const bool night = hour >= 22 || hour < 6;
@@ -97,12 +102,13 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
         job.fills[NeedHunger] = .55f; job.fills[NeedSocial] = .2f; job.fills[NeedFun] = .25f;
         const float evening = InWindow(hour, 18, 21.5f) ? .3f : 0;
         add("tavern", "Eat and drink at the tavern",
-            urge(NeedHunger) * 1.6f + urge(NeedSocial) * .35f + urge(NeedFun) * .35f + like("tavern") + evening, {job});
+            urge(NeedHunger) * 1.6f + urge(NeedSocial) * .35f + urge(NeedFun) * .35f + like("tavern") + evening +
+            crit(NeedHunger) * 2.0f + (crit(NeedSocial) + crit(NeedFun)) * .5f - crit(NeedEnergy) * .8f, {job});
     }
     if (!night && home) {
         Job meal = Stay(JobType::Eat, places.home, .5f, places.homeLook);
         meal.fills[NeedHunger] = .45f;
-        add("eat", "Eat at home", urge(NeedHunger) * 1.3f, {meal});
+        add("eat", "Eat at home", urge(NeedHunger) * 1.3f + crit(NeedHunger) * 2.2f, {meal});
     }
 
     // Company: the plaza or a friend.
@@ -113,7 +119,8 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
         const float evening = InWindow(hour, 17, 21) ? .25f : 0;
         // Worth going when someone is there to talk to; alone it is just a wait.
         const float company = c.plazaCompany > 0 ? .25f + .1f * float(std::min(c.plazaCompany, 3)) : -.15f;
-        add("chat", "Chat at the plaza", urge(NeedSocial) * 1.2f + like("chat") + evening + company, {chat});
+        add("chat", "Chat at the plaza", urge(NeedSocial) * 1.2f + like("chat") + evening + company +
+            crit(NeedSocial) * 1.5f - crit(NeedEnergy) * .8f, {chat});
     }
     if (!night && !c.friends.empty()) {
         const auto& f = *std::min_element(c.friends.begin(), c.friends.end(),
@@ -125,28 +132,39 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
             visit.spot = f.position + away * 1.3f; // stand beside the friend, facing them
             visit.spot.y = 0;
             visit.fills[NeedSocial] = .3f;
-            add("visit:" + f.id, "Visit " + f.name, urge(NeedSocial) * 1.3f + like("visit") - f.distance / 80, {visit});
+            add("visit:" + f.id, "Visit " + f.name, urge(NeedSocial) * 1.3f + like("visit") - f.distance / 80 +
+                crit(NeedSocial) * 1.5f - crit(NeedEnergy) * .8f, {visit});
         }
     }
 
     // Farm work, while it is light.
     if (InWindow(hour, 6, 19.5f) && !traits.farm.Empty()) {
         auto jobs = PlanJobs(traits, *c.farm, c.position);
+        // A harvest goes into a crate, and the crate goes to the barn at the end of the round.
+        const bool harvesting = std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.type == JobType::Harvest; });
+        if (!jobs.empty() && (harvesting || traits.numCrops > 0) && places.store.x >= 0)
+            jobs.push_back(Stay(JobType::Store, places.store, .25f, places.storeLook));
         if (!jobs.empty())
-            add("farm", "Tend the farm", .35f + FarmUrgency(traits, *c.farm) * 1.5f + like("farm"), jobs);
-        else if (traits.numCrops > 0 && places.store.x >= 0)
-            add("store", "Store crops in the barn", .5f, {Stay(JobType::Store, places.store, .25f, places.storeLook)});
+            add("farm", "Tend the farm", (.35f + FarmUrgency(traits, *c.farm) * 1.5f + like("farm")) * (1 - .6f * exhausted), jobs);
     }
+    // Carrying a crate: take it to the barn; the more it holds, the sooner.
+    if (!night && traits.numCrops > 0 && places.store.x >= 0)
+        add("store", "Store crops in the barn", .45f + std::min(1.0f, traits.numCrops / 5.0f) * 1.2f,
+            {Stay(JobType::Store, places.store, .25f, places.storeLook)});
 
     // Money: sell crops, buy seeds.
     if (places.market.x >= 0 && economy.MarketOpen(hour)) {
+        // Prices of the crop this farmer grows.
+        const int kind = traits.farm.Empty() ? CropCorn
+            : c.farm->CropTypeAt(traits.farm.x + traits.farm.width / 2, traits.farm.z + traits.farm.height / 2);
+        const CropInfo& info = economy.crops[std::clamp(kind, 0, CropTypeCount - 1)];
         const int crops = traits.numCrops + c.day.storedCrops;
         const float wealth = traits.money / (traits.money + 25.0f);
         if (crops > 0) {
             std::vector<Job> jobs;
             if (c.day.storedCrops > 0) jobs.push_back(Stay(JobType::FetchCrops, places.store, .2f, places.storeLook));
             Job sell = Stay(JobType::SellCrops, places.market, .25f, places.marketLook);
-            sell.price = economy.cropPrice;
+            sell.price = info.sellPrice > 0 ? info.sellPrice : economy.cropPrice;
             jobs.push_back(sell);
             add("sell", "Sell crops at the market",
                 (1 - wealth) * c.drives.weight[DriveMoney] + std::min(1.0f, crops / float(economy.sellWhenHolding)) * .8f +
@@ -154,10 +172,11 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
         }
         const int missing = traits.farm.Empty() ? 0 : SeedsNeeded(traits, *c.farm) - traits.seeds;
         const int budget = std::max(0, traits.money - economy.drinkPrice);
-        const int affordable = economy.seedPrice > 0 ? budget / economy.seedPrice : missing;
+        const int seedPrice = info.seedPrice > 0 ? info.seedPrice : economy.seedPrice;
+        const int affordable = seedPrice > 0 ? budget / seedPrice : missing;
         if (missing > 0 && affordable > 0) {
             Job buy = Stay(JobType::BuySeeds, places.market, .25f, places.marketLook);
-            buy.count = std::min(missing, affordable); buy.price = economy.seedPrice;
+            buy.count = std::min(missing, affordable); buy.price = seedPrice;
             add("buy", "Buy seeds at the market", .55f + std::min(1.0f, missing / 8.0f) * .6f, {buy});
         }
     }
@@ -168,7 +187,11 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
             const ActivityKind* kind = c.library->Find(offer.kind);
             if (!kind || offer.tile.x < 0 || !InWindow(hour, kind->openFrom, kind->openUntil)) continue;
             float score = .1f + like(kind->id) - offer.distance / 90;
-            for (int n = 0; n < NeedCount; ++n) if (kind->fills[n] > 0) score += urge(n) * kind->fills[n] * 3;
+            for (int n = 0; n < NeedCount; ++n) {
+                if (kind->fills[n] > 0) score += urge(n) * kind->fills[n] * 3 + crit(n) * kind->fills[n] * 6;
+                else if (kind->fills[n] < 0) score -= crit(n) * 1.0f; // chopping wood while worn out
+            }
+            if (kind->money > 0 || !kind->chore.empty()) score *= 1 - .5f * exhausted;
             if (!kind->chore.empty()) score += c.chores.Due(kind->chore, kind->choreEvery, c.now) * .9f;
             Job job = Stay(JobType::UseSpot, offer.tile, kind->hours, offer.look);
             job.spot = offer.spot; job.spotIndex = offer.index; job.kind = kind->id; job.label = kind->label;
@@ -186,12 +209,23 @@ std::vector<ScoredOption> ScoreOptions(const PlanContext& c) {
         add("protect", "Chase the crows off the field", 2.5f, {chase});
     }
 
-    // Fallback.
+    // Rest at home: the longer the more tired (half an hour to two), and it refills for real.
     if (home && !night) {
-        Job rest = Stay(JobType::Rest, places.home, std::clamp(19.5f - hour, .1f, .5f), places.homeLook);
-        rest.fills[NeedEnergy] = .1f;
-        add("rest", "Rest at home", .15f + like("rest") + urge(NeedEnergy) * .5f, {rest});
+        const float hours = std::clamp((1 - c.needs.value[NeedEnergy]) * 2.0f, .5f, 2.0f);
+        Job rest = Stay(JobType::Rest, places.home, hours, places.homeLook);
+        rest.fills[NeedEnergy] = .1f + .25f * hours;
+        add("rest", "Rest at home", .15f + like("rest") + urge(NeedEnergy) * 1.0f + crit(NeedEnergy) * 2.6f, {rest});
     }
+
+    // Nobody walks around with a crate of crops: whatever else they do, they drop it at the barn first.
+    if (traits.numCrops > 0 && places.store.x >= 0)
+        for (auto& o : options) {
+            if (o.id == "store" || o.id == "sell" || o.id == "farm" || o.id == "protect") continue;
+            if (!o.jobs.empty() && o.jobs.front().type == JobType::Store) continue;
+            Job drop = Stay(JobType::Store, places.store, .25f, places.storeLook);
+            drop.label = "Store crops in the barn";
+            o.jobs.insert(o.jobs.begin(), drop);
+        }
 
     for (size_t i = 0; i < options.size(); ++i) {
         auto& o = options[i];
