@@ -147,11 +147,34 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
         } else if (HasClip(actionClip)) {
             clip = actionClip; clipTime = actionTime; loop = actionLoop;
         }
+        // Every change of clip (walk -> carry walk, idle -> sit down, a gesture, a tool) cross-fades:
+        // the old clip keeps playing from where it was and fades out over kClipFade seconds.
+        constexpr double kClipFade = .3;
+        if (!preview && clip != shownClip) {
+            if (!shownClip.empty() && HasClip(shownClip)) {
+                fadeClip = shownClip; fadeClipTime = shownClipTime; fadeLoop = shownLoop; fadeStart = animationTime;
+            }
+            shownClip = clip;
+        }
+        if (!preview) { shownClipTime = clipTime; shownLoop = loop; }
+        std::string previous;
+        double previousTime = 0;
+        float blend = 1.0f;
+        if (!preview && !fadeClip.empty()) {
+            const double t = (animationTime - fadeStart) / kClipFade;
+            if (t >= 1 || t < 0) fadeClip.clear();
+            else {
+                previous = fadeClip;
+                previousTime = fadeClipTime + (animationTime - fadeStart);
+                blend = float(t * t * (3 - 2 * t));
+            }
+        }
         playback.clip = preview ? previewAnimation : clip;
-        playback.previousClip = !preview && sm.isTransitioning ? StateClip(sm.previous) : "";
+        playback.previousClip = previous;
         playback.timeSeconds = preview ? previewTime : clipTime;
-        playback.previousTimeSeconds = animationTime;
-        playback.blend = preview ? 1.0f : sm.GetBlend();
+        playback.previousTimeSeconds = previousTime;
+        playback.previousLoop = fadeLoop;
+        playback.blend = preview ? 1.0f : blend;
         playback.loop = preview ? previewLoop : loop;
         playback.inPlace = true;
         lastModelTransform = transform; drawn = true;
@@ -369,7 +392,9 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
             route.erase(route.begin());
             waypoint = route.front(); waypoint.y = worldPosition.y;
         }
-        Move(waypoint, job.type == JobType::Chase ? moveSpeed * 2.0f : moveSpeed, dt);
+        // Worn out: a slower, tired walk (down to 70% with an empty energy bar).
+        const float tired = 1.0f - .3f * needs.Critical(NeedEnergy, .2f);
+        Move(waypoint, (job.type == JobType::Chase ? moveSpeed * 2.0f : moveSpeed) * tired, dt);
         return;
     }
     route.clear(); routeX = routeZ = -1;

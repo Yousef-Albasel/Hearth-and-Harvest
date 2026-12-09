@@ -2,7 +2,7 @@
   "comment": "What villagers do at activity spots. Clips are animation file names in assets/fbx/people_unity/animations; the first one the model has wins, so missing clips fall back down the list. fills: how much each need (0..1) rises when done. See docs/living-villagers.md.",
   "kinds": {
     "bench":      { "label": "Rest on a bench", "clips": ["Sitting Idle"], "seated": true, "hours": 0.8,
-                    "fills": { "energy": 0.25, "fun": 0.12 }, "open": [7, 21] },
+                    "fills": { "energy": 0.4, "fun": 0.12 }, "open": [7, 21] },
     "fountain":   { "label": "Watch the fountain", "clips": ["Idle2", "Idle"], "hours": 0.4,
                     "fills": { "fun": 0.2, "energy": 0.1 }, "open": [8, 20] },
     "chop":       { "label": "Chop firewood", "clips": ["Chopping", "Digging", "Plant"], "hours": 0.6,
@@ -12,7 +12,7 @@
     "fish":       { "label": "Fish at the pond", "clips": ["Fishing Idle", "Fishing"], "hours": 1.5,
                     "fills": { "fun": 0.35, "hunger": 0.1 }, "prop": "rod", "open": [6, 20] },
     "lean":       { "label": "Watch the village", "clips": ["Idle2", "Idle"], "hours": 0.5,
-                    "fills": { "fun": 0.08, "energy": 0.08 }, "open": [6, 21] }
+                    "fills": { "fun": 0.08, "energy": 0.1 }, "open": [6, 21] }
   },
   "jobs": {
     "Water":       ["Watering", "Plant"],
@@ -40,7 +40,7 @@
     "run":         ["Unarmed Run Forward", "Running"]
   },
   "jobProps": {
-    "Water": "bucket", "Till": "hoe", "Clear": "hoe", "Harvest": "crops", "Store": "crops", "FetchCrops": "crops"
+    "Water": "bucket", "Till": "hoe", "Clear": "hoe", "Harvest": "crops", "Store": "crate", "FetchCrops": "crate", "SellCrops": "crate"
   },
   "props": {
     "hoe":    { "model": "props/kenney_survival/tool-hoe.glb", "grip": "shaft", "length": 1.3, "gripAt": 0.35, "head": "forward" },
@@ -48,6 +48,15 @@
     "bucket": { "model": "props/kenney_survival/bucket.glb", "grip": "hang", "length": 0.4 },
     "rod":    { "model": "props/made/fishing_rod.glb", "grip": "shaft", "length": 2.2, "gripAt": 0.08, "head": "forward-up", "butt": [0, 0, 0], "tip": [0, 0, -1.8] },
     "mug":    { "model": "props/kenney_food/mug.glb", "grip": "upright", "length": 0.16 },
-    "crops":  { "model": "props/kenney_food/corn.glb", "grip": "hang", "length": 0.35 }
+    "crops":  { "model": "props/kenney_food/corn.glb", "grip": "hang", "length": 0.35 },
+    "_crates": "A crate of the harvest, held in both arms (grip carry) while walking and set on the ground when standing. crate_<crop> per crop type, crate for any.",
+    "crate":         { "model": "props/made/crate_mixed.glb",   "grip": "carry", "length": 0.6 },
+    "crate_wheat":   { "model": "props/made/crate_wheat.glb",   "grip": "carry", "length": 0.6 },
+    "crate_corn":    { "model": "props/made/crate_corn.glb",    "grip": "carry", "length": 0.6 },
+    "crate_carrot":  { "model": "props/made/crate_carrot.glb",  "grip": "carry", "length": 0.6 },
+    "crate_pumpkin": { "model": "props/made/crate_pumpkin.glb", "grip": "carry", "length": 0.6 },
+    "crate_turnip":  { "model": "props/made/crate_turnip.glb",  "grip": "carry", "length": 0.6 },
+    "crate_melon":   { "model": "props/made/crate_melon.glb",   "grip": "carry", "length": 0.6 },
+    "crate_cabbage": { "model": "props/made/crate_cabbage.glb", "grip": "carry", "length": 0.6 }
   }
 }

@@ -233,13 +233,52 @@ std::vector<ScoredOption> Scene::PlanOptions(size_t index) {
 }
 
 bool Scene::HandPropTransform(const NPC& npc, std::string& model, glm::mat4& transform) {
+    if (npc.IsHidden()) return false; // asleep indoors
     std::string id = npc.GetHandProp();
-    // Carrying the harvest home or to the market.
-    if (id.empty() && npc.GetTraits().numCrops > 0 && npc.GetCurrentState() == CharacterState::Walking) id = "crops";
+    // Carrying the harvest to the barn or the market: a crate of the crop this villager grows.
+    if ((id.empty() && npc.GetTraits().numCrops > 0) || id == "crate") {
+        const auto& plot = npc.GetTraits().farm;
+        const int crop = plot.width > 0 ? farm.CropTypeAt(plot.x + plot.width / 2, plot.z + plot.height / 2) : CropCorn;
+        const std::string own = "crate_" + std::string(CropName(crop));
+        id = activities.props.count(own) ? own : "crate";
+    }
     const auto it = activities.props.find(id);
     if (id.empty() || it == activities.props.end()) return false;
     const HandProp& prop = it->second;
     const vendor::Model* mesh = propModels.Get(prop.model);
+    if (mesh && prop.grip == "carry") {
+        const glm::vec3 lo = mesh->GetModelMin(), hi = mesh->GetModelMax(), size = hi - lo, center = (lo + hi) * .5f;
+        const float yaw = npc.GetRotation();
+        const glm::vec3 up(0, 1, 0), forward(std::sin(yaw), 0, std::cos(yaw));
+        glm::mat4 left, right;
+        const bool walking = npc.GetCurrentState() == CharacterState::Walking;
+        if (walking && npc.BoneTransform("Hand_L", left) && npc.BoneTransform("Hand_R", right)) {
+            // Between the palms: as wide as the hands are apart, its sides in the hands, the bottom
+            // resting a little below them.
+            const glm::vec3 l(left[3]), r(right[3]);
+            glm::vec3 across = r - l; across.y = 0;
+            const float apart = glm::length(across);
+            across = apart > 1e-3f ? across / apart : glm::vec3(std::cos(yaw), 0, -std::sin(yaw));
+            glm::vec3 ahead = glm::cross(across, up);
+            if (glm::dot(ahead, forward) < 0) { ahead = -ahead; across = -across; }
+            const float width = std::clamp(apart * .92f, prop.length * .7f, prop.length * 1.2f);
+            const float scale = width / std::max(size.x, 1e-4f);
+            const glm::vec3 at = (l + r) * .5f;
+            const glm::vec3 pivot(center.x, lo.y + size.y * .35f, center.z);
+            transform = glm::translate(glm::mat4(1), at) * glm::mat4(glm::mat3(across, up, ahead)) *
+                        glm::scale(glm::mat4(1), glm::vec3(scale)) * glm::translate(glm::mat4(1), -pivot);
+        } else {
+            // Set down on the ground in front of the villager (putting it in the barn, picking it up,
+            // or just standing around).
+            const glm::vec3 p = npc.GetPosition() + forward * .6f;
+            const float scale = prop.length / std::max(size.x, 1e-4f);
+            transform = glm::translate(glm::mat4(1), glm::vec3(p.x, farm.GetHeightAt(p.x, p.z), p.z)) *
+                        glm::rotate(glm::mat4(1), yaw, up) * glm::scale(glm::mat4(1), glm::vec3(scale)) *
+                        glm::translate(glm::mat4(1), -glm::vec3(center.x, lo.y, center.z));
+        }
+        model = prop.model;
+        return true;
+    }
     glm::mat4 hand, index, thumb;
     if (!mesh || !npc.BoneTransform("Hand_" + prop.side, hand) || !npc.BoneTransform("Index_01_" + prop.side, index) ||
         !npc.BoneTransform("Thumb_01_" + prop.side, thumb)) return false;

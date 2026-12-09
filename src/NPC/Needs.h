@@ -18,17 +18,27 @@ inline int FindNeed(const std::string& name) {
 struct Needs {
     float value[NeedCount] = {.75f, .9f, .6f, .6f};
     // Drain per game hour while awake. Asleep: hunger drains slower and energy refills.
-    static constexpr float drain[NeedCount] = {1 / 14.0f, 1 / 17.0f, 1 / 20.0f, 1 / 22.0f};
-    void Pass(float hours, bool asleep) {
+    // Sitting or resting: energy holds (the rest itself adds energy when it ends).
+    static constexpr float drain[NeedCount] = {1 / 14.0f, 1 / 20.0f, 1 / 20.0f, 1 / 22.0f};
+    void Pass(float hours, bool asleep, bool resting = false) {
         for (int i = 0; i < NeedCount; ++i) {
             float rate = -drain[i];
             if (asleep) rate = i == NeedEnergy ? 1 / 7.0f : i == NeedHunger ? -drain[i] * .4f : 0.0f;
+            else if (resting && i == NeedEnergy) rate = 0;
             value[i] = std::clamp(value[i] + rate * hours, 0.0f, 1.0f);
         }
     }
     void Fill(const float amount[NeedCount]) {
         for (int i = 0; i < NeedCount; ++i) value[i] = std::clamp(value[i] + amount[i], 0.0f, 1.0f);
     }
+    // 0 while the need is comfortable (at or above `low`) .. 1 when it is empty, smooth in between.
+    // The planner adds this on top of the ordinary urge so an empty need beats any errand.
+    float Critical(int need, float low = .3f) const {
+        const float t = std::clamp((low - value[need]) / low, 0.0f, 1.0f);
+        return t * t * (3 - 2 * t);
+    }
+    // The most desperate of hunger and energy (the needs that stop a villager working).
+    float Exhaustion() const { return std::max(Critical(NeedHunger), Critical(NeedEnergy)); }
 };
 
 // Household chores come due again some hours after they were done (firewood, water).
