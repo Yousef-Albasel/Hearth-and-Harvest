@@ -2,6 +2,7 @@
 
 #include "AnimationRig.h"
 #include <GL/glew.h>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -42,6 +43,10 @@ public:
     ~Model();
     Model(const Model&) = delete;
     Model& operator=(const Model&) = delete;
+
+    // Called before each file is read, so a long load can keep the window answering (the game pumps
+    // window events here while it loads the village; Debug Assimp takes about a minute).
+    static inline std::function<void()> onLoadStep;
 
     // Static assets bake node transforms and load their authored material textures.
     bool LoadModel(const std::string& filepath, bool staticAsset = false);

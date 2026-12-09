@@ -22,6 +22,9 @@ int main() {
     ImGui_ImplGlfw_InitForOpenGL(window.GetWindow(), true);
     ImGui_ImplOpenGL3_Init("#version 330");
     {
+        // Loading the village takes a while (about a minute in Debug): keep answering the window meanwhile
+        // so Windows doesn't mark it "Not Responding". Only while loading, never in the middle of a frame.
+        vendor::Model::onLoadStep = [] { glfwPollEvents(); };
         Scene scene; scene.Init();
         Renderer renderer; renderer.Init();
         EditorLayer editor;
@@ -35,6 +38,7 @@ int main() {
         }
         // Continue the saved game, if there is one (Esc > Save game writes it).
         if (std::string note; scene.LoadGame(note)) { scene.interactionMessage = note; scene.messageTimer = 5; }
+        vendor::Model::onLoadStep = nullptr;
         float previous = static_cast<float>(glfwGetTime());
         while (!window.shouldClose()) {
             glfwPollEvents();

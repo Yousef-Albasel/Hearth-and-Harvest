@@ -46,6 +46,7 @@ void Model::Cleanup() {
 
 // ---- Load Model ----
 bool Model::LoadModel(const std::string& filepath, bool staticAsset) {
+    if (onLoadStep) onLoadStep();
     Assimp::Importer importer;
 
     const aiScene* scene = importer.ReadFile(filepath,
