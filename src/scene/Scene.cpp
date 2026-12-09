@@ -617,12 +617,14 @@ int Scene::SeedPrice(int type) const {
     return std::max(1, int(std::round(economy.crops[std::clamp(type, 0, CropTypeCount - 1)].seedPrice * events.SeedPriceFactor(*this))));
 }
 std::vector<int> Scene::SeedsOnSale() const {
-    // Two of the crop types each day, different from one day to the next.
+    // Three of the crop types each day, a different mix from one day to the next.
     const int day = clock.Day();
     const int a = (day * 3) % CropTypeCount;
     int b = (a + 1 + day % 3) % CropTypeCount;
     if (b == a) b = (a + 1) % CropTypeCount;
-    return {a, b};
+    int c = (b + 2 + day % 2) % CropTypeCount;
+    while (c == a || c == b) c = (c + 1) % CropTypeCount;
+    return {a, b, c};
 }
 std::string Scene::SeedLine() const {
     return CropLabel(purse.selected) + " seeds: " + std::to_string(purse.seeds[purse.selected]);
@@ -649,6 +651,14 @@ std::vector<Scene::Deal> Scene::TradeDeals() const {
     for (int i = 0; i < CropTypeCount; ++i) value += purse.crops[i] * CropPrice(i);
     const std::string line = CropLine();
     std::vector<Deal> deals{{"Sell all crops" + (line.empty() ? std::string() : " (" + line + ")"), value, purse.crops.Total() > 0, -1, -1, 0}};
+    // Or one kind at a time (keep the pumpkins for a request, sell the wheat).
+    int kinds = 0;
+    for (int i = 0; i < CropTypeCount; ++i) kinds += purse.crops[i] > 0;
+    if (kinds > 1)
+        for (int i = 0; i < CropTypeCount; ++i) {
+            const int n = purse.crops[i];
+            if (n > 0) deals.push_back({"Sell " + std::to_string(n) + " " + (n == 1 ? CropName(i) : CropPlural(i)), n * CropPrice(i), true, i, n, 0});
+        }
     for (int type : SeedsOnSale()) {
         const int seed = SeedPrice(type);
         deals.push_back({"Buy 1 " + std::string(CropName(type)) + " seed", -seed, purse.money >= seed, type, 0, 1});
@@ -664,6 +674,9 @@ void Scene::Trade(int deal) {
     if (d.sell < 0) {
         interactionMessage = "Sold " + CropLine() + " for " + std::to_string(d.coins) + " coins";
         purse.crops = {};
+    } else if (d.sell > 0) {
+        purse.crops[d.kind] -= std::min(d.sell, purse.crops[d.kind]);
+        interactionMessage = "Sold " + std::to_string(d.sell) + " " + (d.sell == 1 ? CropName(d.kind) : CropPlural(d.kind)) + " for " + std::to_string(d.coins) + " coins";
     } else {
         purse.seeds[d.kind] += d.buy;
         if (purse.seeds[purse.selected] == 0 || purse.seeds.Total() == d.buy) purse.selected = d.kind; // hold what was just bought
@@ -696,7 +709,7 @@ void Scene::Interact() {
     if (result.success && before == TileType::Plot) --purse.seeds[purse.selected];
     if (result.success && before == TileType::Grown) {
         ++purse.crops[harvested];
-        say(std::string("Harvested ") + (harvested == CropPumpkin || harvested == CropCarrot ? "a " : "some ") + CropName(harvested) + "!");
+        say(std::string("Harvested ") + (CropCountable(harvested) ? "a " : "some ") + CropName(harvested) + "!");
         if (tx >= 0) events.PlayerHarvested(*this, tx, tz);
         return;
     }

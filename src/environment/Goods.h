@@ -5,16 +5,19 @@
 
 // The crops the village grows. Each has its own seeds and harvest, growth speed and prices
 // (assets/world/market.json "crops"). Saves and conversation use the names, never the numbers.
-enum CropType { CropWheat, CropCorn, CropCarrot, CropPumpkin, CropTypeCount };
+// New types go at the end: the order is only used in memory, but keep the old ones where they are.
+enum CropType { CropWheat, CropCorn, CropCarrot, CropPumpkin, CropTurnip, CropMelon, CropCabbage, CropTypeCount };
 
 inline const char* CropName(int type) {     // "carrot": one plant, the seed's name
-    static const char* names[CropTypeCount] = {"wheat", "corn", "carrot", "pumpkin"};
+    static const char* names[CropTypeCount] = {"wheat", "corn", "carrot", "pumpkin", "turnip", "melon", "cabbage"};
     return type >= 0 && type < CropTypeCount ? names[type] : "crop";
 }
 inline const char* CropPlural(int type) {   // "carrots": what a harvest is called
-    static const char* names[CropTypeCount] = {"wheat", "corn", "carrots", "pumpkins"};
+    static const char* names[CropTypeCount] = {"wheat", "corn", "carrots", "pumpkins", "turnips", "melons", "cabbages"};
     return type >= 0 && type < CropTypeCount ? names[type] : "crops";
 }
+// "a carrot" but "some wheat": crops counted one by one.
+inline bool CropCountable(int type) { return type != CropWheat && type != CropCorn; }
 inline std::string CropLabel(int type) {    // "Carrot"
     std::string s = CropName(type);
     if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
