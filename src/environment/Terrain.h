@@ -49,11 +49,13 @@ public:
 private:
     float HillHeight(float worldX, float worldZ) const;
     void BuildMesh();
+    void UploadTileMap(); // one texel per tile color, for the terrain shader's soil edges
 
     VertexArray* va = nullptr;
     VertexBuffer* vb = nullptr;
     ElementBuffer* ib = nullptr;
     unsigned int indexCount = 0;
+    unsigned int tileMap = 0; // GL texture, numTiles x numTiles RGB float
 
     std::vector<float> vertices;
     std::vector<unsigned int> indices;

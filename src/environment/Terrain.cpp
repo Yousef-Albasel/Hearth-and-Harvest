@@ -63,6 +63,7 @@ Terrain::~Terrain() {
     delete va;
     delete vb;
     delete ib;
+    if (tileMap) glDeleteTextures(1, &tileMap);
 }
 
 
@@ -92,7 +93,7 @@ void Terrain::Init(int gridTiles, float ts, const std::vector<Tile>& tiles, cons
 }
 void Terrain::Swap(Terrain& other) noexcept {
     using std::swap;
-    swap(va,other.va); swap(vb,other.vb); swap(ib,other.ib); swap(indexCount,other.indexCount);
+    swap(va,other.va); swap(vb,other.vb); swap(ib,other.ib); swap(indexCount,other.indexCount); swap(tileMap,other.tileMap);
     vertices.swap(other.vertices); indices.swap(other.indices); map.swap(other.map);
     swap(meshDirty,other.meshDirty); swap(numTiles,other.numTiles); swap(tileSize,other.tileSize);
     swap(relief,other.relief);
@@ -113,8 +114,8 @@ void Terrain::BuildVertexData()
     vertices.reserve(numTiles * numTiles * 4 * 9);
     (void)normal;
 
-    // Each corner takes the average color of the tiles around it, so paths, soil and grass
-    // blend over half a tile instead of meeting at hard tile borders.
+    // Each corner takes the average color of the tiles around it. The terrain shader now blends
+    // from the tile map (UploadTileMap) instead, keeping soil edges tight; this stays as the vertex color.
     std::vector<glm::vec3> corners(size_t(numTiles + 1) * (numTiles + 1), glm::vec3(0));
     for (int cz = 0; cz <= numTiles; ++cz) for (int cx = 0; cx <= numTiles; ++cx) {
         glm::vec3 sum(0); int count = 0;
@@ -154,6 +155,32 @@ void Terrain::BuildVertexData()
             addVertex(x1, z1, x + 1, z + 1);
         }
     }
+    UploadTileMap();
+}
+
+void Terrain::UploadTileMap()
+{
+    std::vector<float> colors;
+    colors.reserve(size_t(numTiles) * numTiles * 3);
+    for (int z = 0; z < numTiles; ++z) for (int x = 0; x < numTiles; ++x) {
+        const glm::vec3& c = map[z][x].color;
+        colors.insert(colors.end(), {c.r, c.g, c.b});
+    }
+    GLint previous = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+    if (!tileMap) {
+        glGenTextures(1, &tileMap);
+        glBindTexture(GL_TEXTURE_2D, tileMap);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    } else {
+        glBindTexture(GL_TEXTURE_2D, tileMap);
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB32F, numTiles, numTiles, 0, GL_RGB, GL_FLOAT, colors.data());
+    glBindTexture(GL_TEXTURE_2D, GLuint(previous));
 }
 
 void Terrain::BuildMesh()
@@ -232,6 +259,14 @@ void Terrain::Render(Shader& shader, const glm::mat4& view, const glm::mat4& pro
     shader.SetUniformMat4f("view", view);
     shader.SetUniformMat4f("projection", projection);
     shader.SetUniformMat4f("model", glm::mat4(1.0f));
+    constexpr int TileMapUnit = 4; // 3 is the grass mask, 5 the shadow map
+    glActiveTexture(GL_TEXTURE0 + TileMapUnit);
+    glBindTexture(GL_TEXTURE_2D, tileMap);
+    glActiveTexture(GL_TEXTURE0);
+    shader.SetUniform1i("tileMap", TileMapUnit);
+    shader.SetUniform1i("tileGrid", numTiles);
+    shader.SetUniform1f("tileSize", tileSize);
+    shader.SetUniform1f("tileOrigin", -GetHalfSize());
 
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
