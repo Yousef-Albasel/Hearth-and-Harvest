@@ -5,7 +5,8 @@
 //   ai-check prompts [out.json]  export the persona prompts for tools/finetune
 //   ai-check chat [model.gguf]  start llama-server, hold a short conversation, print speed per reply
 //   ai-check neighbours  villagers chatting with each other (A, B, A) and passing news on, as in the game
-//   ai-check group [show]  three or four villagers in one chat, each line spoken to whoever spoke last (show: print prompts)
+//   ai-check group [show]  three or four villagers in one chat, each line spoken to whoever spoke last (show: print prompts;
+//                          OLD_GROUP=1 replays the earlier prompts and news for comparison)
 // Run from build/ so the default paths in assets/ai/llm.json resolve.
 #include "ai/LlmClient.h"
 #include "ai/VillageDB.h"
@@ -13,10 +14,12 @@
 #include "NPC/PersonaJson.h"
 #include "ai/Prompt.h"
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <map>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <thread>
@@ -357,8 +360,8 @@ static int CheckNeighbours() {
 }
 
 // A group chat as the game runs it (src/ai/Chatter.cpp): the opener talks to the second villager, everyone
-// after answers whoever spoke last with the rest listening, and the opener closes. Prints each line, who it
-// was spoken to, and flags a line that opens with another villager's name than the one addressed.
+// after answers whoever spoke last with the rest listening, at most two answers, and the opener closes. Prints
+// each line, who it was spoken to, and flags a line that opens with another villager's name than the one addressed.
 static int CheckGroup(bool show) {
     std::string error;
     auto config = LoadLlmConfig("../assets/ai/llm.json", error);
@@ -386,23 +389,48 @@ static int CheckGroup(bool show) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
     };
-    struct Group { std::vector<const char*> names; const char* news; };
+    // news: what the game now hands the opener (news, or a smaller topic from its own day); oldNews: what it
+    // picked before (OLD_GROUP=1 replays that: the opener's own walk-up words, every member answering, no
+    // hints). subject/known: who the news is about and what the others remember of them.
+    struct Group { std::vector<const char*> names; const char* news; const char* oldNews; const char* subject; const char* known; };
     const Group groups[] = {
-        {{"Edda", "Mara", "Bram"}, "Day 2 evening: you overheard Hal say \"I saw Wren near Godric's coin box after dark.\""},
-        {{"Hal", "Godric", "Lina", "Tomas"}, "Day 2 morning: the traveller told you \"Someone took coins from the stall last night\" and you answered \"I'll keep watch.\""},
-        {{"Bram", "Wren", "Edda"}, ""},
-        {{"Lina", "Tomas", "Mara", "Edda"}, ""},
+        {{"Edda", "Mara", "Bram"},
+         "Day 3 morning: you overheard Hal say \"I saw Wren near Godric's coin box after dark.\"",
+         "Day 3 morning: you walked up to the traveller and asked: \"Hello, dearie! How's your harvest coming? And how is the road to the pond after rain?\"",
+         "Wren", "Day 2 evening: you chatted with Wren. Wren said \"I found a few coins by the well, lucky me.\""},
+        {{"Tomas", "Edda", "Mara", "Wren"},
+         "Day 3 afternoon: the traveller turned down your request for 2 pumpkins",
+         "Day 3 afternoon: the traveller told you \"do u remember our conversations\" and you answered \"Of course, friend.\"",
+         "the traveller", "Day 2 morning: the traveller sold you 4 carrots at a fair price"},
+        {{"Hal", "Godric", "Lina"},
+         "Day 3 morning: the traveller told you \"Someone took coins from the stall last night\" and you answered \"I'll keep watch.\"",
+         "Day 3 morning: the traveller told you \"Someone took coins from the stall last night\" and you answered \"I'll keep watch.\"",
+         "", ""},
+        {{"Lina", "Tomas", "Mara", "Edda"},
+         "Day 3 afternoon: you planted a new row of corn and the soil was too dry",
+         "",
+         "", ""},
     };
-    int bad = 0, wrongName = 0;
+    const bool old = std::getenv("OLD_GROUP") != nullptr;
+    const auto filler = [](const std::string& said) {
+        if (said.find('?') != std::string::npos) return false;
+        int words = 0; bool inWord = false;
+        for (const char c : said) { const bool l = std::isalnum(static_cast<unsigned char>(c)) || c == '\''; words += l && !inWord; inWord = l; }
+        return words < 5;
+    };
+    int bad = 0, wrongName = 0, total = 0;
     for (const auto& g : groups) {
         std::vector<const NPCTraits*> m;
         for (const char* n : g.names) if (villagers.count(n)) m.push_back(&villagers[n]);
         if (m.size() != g.names.size()) { std::printf("missing a villager\n"); ++bad; continue; }
-        std::printf("\n--- %zu villagers, %s opens%s\n", m.size(), m[0]->name.c_str(), *g.news ? " with news" : "");
+        const char* news = old ? g.oldNews : g.news;
+        std::printf("\n--- %zu villagers, %s opens%s%s\n", m.size(), m[0]->name.c_str(), *news ? " with: " : "", news);
         std::vector<std::pair<size_t, std::string>> lines; // speaker index, words
         const std::string facts = "Now: Day 3, 18:00 (evening). You are taking a short break at the plaza.";
-        for (size_t turn = 0; turn <= m.size(); ++turn) {
-            const size_t me = turn < m.size() ? turn : 0;
+        size_t turn = 0;
+        for (;;) {
+            const bool closing = turn >= m.size();
+            const size_t me = closing ? 0 : turn;
             size_t to = lines.empty() ? 1 : lines.back().first;
             NeighbourInput in;
             in.facts = facts;
@@ -411,10 +439,14 @@ static int CheckGroup(bool show) {
             std::vector<std::string> others;
             for (size_t i = 0; i < m.size(); ++i) if (i != me && i != to) others.push_back(m[i]->name);
             for (size_t i = 0; i < others.size(); ++i) in.listening += (i == 0 ? "" : i + 1 == others.size() ? " and " : ", ") + others[i];
-            if (turn == 0) in.news = g.news;
+            if (turn == 0) in.news = news;
             for (size_t i = 0; i + 1 < lines.size(); ++i)
                 in.heard.push_back((lines[i].first == me ? std::string("You") : m[lines[i].first]->name) + ": " + lines[i].second);
             if (!lines.empty()) in.opening = lines.back().second;
+            if (!old) {
+                in.closing = closing;
+                if (me != 0 && *g.subject && *g.known) { in.topicName = g.subject; in.topicMemories = {g.known}; }
+            }
             const std::vector<ChatMessage> messages = {{"system", PersonaPrompt("", *m[me])}, {"user", NeighbourPrompt(in)}};
             if (show) std::printf("  [prompt]\n%s\n", messages[1].content.c_str());
             const std::string raw = ask(messages);
@@ -422,6 +454,7 @@ static int CheckGroup(bool show) {
             const bool ok = ParseReply(raw, say, action);
             const bool broke = BreaksCharacter(say);
             bad += !ok || broke || say.empty();
+            ++total;
             // Calls someone else in the group by name first thing ("Edda, ..."), instead of the one it answers.
             std::string flag;
             for (size_t i = 0; i < m.size(); ++i)
@@ -430,9 +463,13 @@ static int CheckGroup(bool show) {
             std::printf("%s to %s: %s  [%s%s%s]%s%s\n", m[me]->name.c_str(), m[to]->name.c_str(), say.c_str(), action.action.c_str(),
                         action.target.empty() ? "" : " ", action.target.c_str(), !ok ? "  BAD JSON" : broke ? "  BROKE" : "", flag.c_str());
             lines.push_back({me, say});
+            if (closing) break;
+            ++turn;
+            // As the game does: two answers at most, fewer when one says next to nothing; then the opener closes.
+            if (!old && (lines.size() - 1 >= 2 || (me != 0 && filler(say)))) turn = m.size();
         }
     }
-    std::printf("\n%d problems, %d lines addressed to the wrong villager\n", bad, wrongName);
+    std::printf("\n%d lines, %d problems, %d lines addressed to the wrong villager\n", total, bad, wrongName);
     return bad ? 1 : 0;
 }
 
