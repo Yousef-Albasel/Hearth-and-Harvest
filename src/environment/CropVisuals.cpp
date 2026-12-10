@@ -7,47 +7,69 @@
 #include <map>
 
 namespace {
-const char* SproutModel = "nature/quaternius/crop_sprout.glb";
-const char* CornModel = "nature/quaternius/crop_corn.glb";
+// Every crop has four growth models from Quaternius' Nature Crops Pack (CC0):
+// assets/nature/quaternius_crops/<Name>_1..4.obj. Turnips use the beet and cabbages the
+// lettuce, the closest plants in the pack.
+//   seeded / watered       <Name>_1
+//   growing, stage <= 1    <Name>_2
+//   growing, stage 2       <Name>_3
+//   grown (ripe)           <Name>_4
+//   withered               <Name>_4, brown, drooping
+struct CropKind { const char* name; const char* pack; float height; };
+const CropKind Kinds[] = {
+    {"wheat", "Wheat", 1.0f},
+    {"corn", "Corn", 1.7f},
+    {"carrot", "Carrot", .6f},
+    {"pumpkin", "Pumpkin", .55f},
+    {"turnip", "Beet", .5f},
+    {"melon", "Watermelon", .5f},
+    {"cabbage", "Lettuce", .4f},
+};
+constexpr float MaxRipeWidth = .95f; // world units; four plants share a 2 x 2 tile
 
-// One look per crop state: which model, how tall (world units), its color tint, and how far it leans.
+// One look per crop state: which model, its color tint, and how far it leans.
 struct CropLook {
-    const char* model;
-    float height;
+    std::string model;
+    std::string ripe;  // the kind's ripe model: one scale for all stages, so plants grow into it
+    float height;      // ripe height (world units)
     glm::vec3 tint;
     float lean;  // radians of random lean; withered plants droop much further
     float sway;  // wind bend (same scale as trees in village.json)
 };
 
-// Ripe look of each crop besides corn: model and height (Kenney Nature Kit, CC0).
-struct CropKind { const char* name; const char* young; const char* ripe; float height; };
-const CropKind Kinds[] = {
-    {"wheat", "nature/kenney/crops_wheatStageA.glb", "nature/kenney/crops_wheatStageB.glb", 1.0f},
-    {"pumpkin", "nature/kenney/crop_pumpkin.glb", "nature/kenney/crop_pumpkin.glb", .55f},
-    {"carrot", "nature/kenney/crop_carrot.glb", "nature/kenney/crop_carrot.glb", .45f},
-    {"turnip", "nature/kenney/crop_turnip.glb", "nature/kenney/crop_turnip.glb", .45f},
-    {"melon", "nature/kenney/crop_melon.glb", "nature/kenney/crop_melon.glb", .5f},
-    {"cabbage", "props/kenney_food/cabbage.glb", "props/kenney_food/cabbage.glb", .38f}, // Kenney Food Kit, CC0
-};
+std::string StageModel(const CropKind& kind, int stage) {
+    return std::string("nature/quaternius_crops/") + kind.pack + "_" + std::to_string(stage) + ".obj";
+}
 
 bool LookFor(const Tile& tile, const std::string& crop, CropLook& look) {
-    const CropKind* kind = nullptr;
+    const CropKind* kind = &Kinds[1]; // corn when the type is unknown
     for (const auto& k : Kinds) if (crop == k.name) kind = &k;
+    const float sway = kind->height > .9f ? .45f : .3f;
+    int stage;
+    glm::vec3 tint{1, 1, 1};
+    float lean = .06f;
     switch (tile.type) {
     case TileType::Seeded:
-    case TileType::Watered: look = {SproutModel, .28f, {1, 1, 1}, .10f, .2f}; return true;
-    case TileType::Growing:
-        if (tile.crop.growthStage <= 1) { look = {SproutModel, .6f, {1, 1, 1}, .12f, .3f}; return true; }
-        if (kind) { look = {kind->young, kind->height * .65f, {.8f, 1.0f, .7f}, .06f, .3f}; return true; }
-        look = {CornModel, 1.1f, {.75f, 1.0f, .65f}, .08f, .45f}; return true;
-    case TileType::Grown:
-        if (kind) { look = {kind->ripe, kind->height, {1, 1, 1}, .04f, .3f}; return true; }
-        look = {CornModel, 1.7f, {1, 1, 1}, .06f, .45f}; return true;
-    case TileType::Withered:
-        if (kind) { look = {kind->ripe, kind->height * .8f, {.62f, .47f, .28f}, .5f, .1f}; return true; }
-        look = {CornModel, 1.2f, {.62f, .47f, .28f}, .55f, .15f}; return true;
+    case TileType::Watered: stage = 1; lean = .10f; break;
+    case TileType::Growing: stage = tile.crop.growthStage <= 1 ? 2 : 3; lean = .08f; break;
+    case TileType::Grown: stage = 4; lean = .04f; break;
+    case TileType::Withered: stage = 4; tint = {.62f, .47f, .28f}; lean = .5f; break;
     default: return false;
     }
+    look = {StageModel(*kind, stage), StageModel(*kind, 4), kind->height, tint, lean,
+            tile.type == TileType::Withered ? .1f : sway};
+    return true;
+}
+
+// One scale for every stage of a crop: the ripe model fits its height, and no wider than MaxRipeWidth.
+float CropScale(PropModels& models, const CropLook& look) {
+    const auto* ripe = models.Get(look.ripe);
+    if (!ripe) return models.ScaleToFit(look.model, 0, look.height * .5f);
+    const auto size = ripe->GetModelMax() - ripe->GetModelMin();
+    float scale = models.ScaleToFit(look.ripe, 0, look.height);
+    const float width = std::max(size.x, size.z);
+    if (width > 1e-6f) scale = std::min(scale, MaxRipeWidth / width);
+    return scale;
 }
 
 // Deterministic hash in [0, 1) per tile and plant.
@@ -71,8 +93,8 @@ std::vector<PropModels::Batch> BuildCropBatches(const Farm& farm, PropModels& mo
         if (!tile || !LookFor(*tile, CropName(farm.CropTypeAt(x, z)), look)) continue;
         const auto* model = models.Get(look.model);
         if (!model) continue;
-        const float baseScale = models.ScaleToFit(look.model, 0, look.height);
-        const auto key = std::make_pair(std::string(look.model), int(look.tint.r * 100) * 1000 + int(look.tint.b * 100));
+        const float baseScale = CropScale(models, look);
+        const auto key = std::make_pair(look.model, int(look.tint.r * 100) * 1000 + int(look.tint.b * 100));
         auto it = index.find(key);
         if (it == index.end()) {
             PropModels::Batch batch;

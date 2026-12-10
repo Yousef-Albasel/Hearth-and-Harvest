@@ -1,0 +1,7 @@
+Quaternius, Nature Crops Pack (January 2020), OBJ models (CC0 1.0 Universal, public domain)
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Author: Quaternius (https://quaternius.com). The pack is released as CC0; the download (nature_crops_pack_by_quaternius.zip) has no license file of its own.
+Attribution is not required.
+
+Only the OBJ/MTL models are kept here; the .blend and FBX copies from the zip are left out.
+<Name>_1..4 are growth stages, <Name>_Crop the picked produce, <Name>_Harvested the plant after picking.
