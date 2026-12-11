@@ -11,7 +11,7 @@
   "logFile": "../saves/llama-server.log",
   "port": 8089,
   "gpuLayers": 99,
-  "slots": 8,
+  "slots": 9,
   "contextPerSlot": 2048,
   "maxTokens": 64,
   "temperature": 0.7,

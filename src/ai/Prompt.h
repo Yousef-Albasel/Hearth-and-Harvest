@@ -89,6 +89,18 @@ std::string FeelingLine(float liking);
 // request: "3 crops from your harvest"; reward: "8 coins". The answer is a reply JSON, normally say_only.
 std::string ApproachPrompt(const std::string& facts, float liking, const std::string& request, const std::string& reward);
 
+// ---- What the player's words mean for a villager's request (src/scene/Quests.cpp), sorted by the model ----
+// The player's inventory decides whether anything changes hands; this only says what the words meant, so the
+// game and the villager can follow: give (hands it over now), not_yet (doesn't have it yet, will bring it later),
+// never (won't bring it at all), ask (a question about the request), other. A short few-shot prompt with its own
+// cache slot, answered as {"intent": "..."}; checked against your fine-tune with tools/finetune/eval_quest_memory.py.
+enum class QuestIntent { Other, Give, NotYet, Never, Ask };
+extern const char* kQuestIntentSchema;
+// goods: "4 pumpkins"; asked: the villager's last words ("" when none); said: the player's line.
+std::vector<ChatMessage> QuestIntentPrompt(const std::string& goods, const std::string& asked, const std::string& said);
+QuestIntent ParseQuestIntent(const std::string& json); // Other when it is not one of the labels
+const char* QuestIntentName(QuestIntent intent);
+
 // ---- Villagers talking to each other: same system prompt and reply JSON, the other villager instead of the traveller ----
 struct NeighbourInput {
     std::string facts;               // the speaker's live world facts (Dialogue::WorldFacts)

@@ -1,6 +1,9 @@
 // Villagers' requests: now and then a villager walks up to the player and asks for something (a few
-// crops or seeds) for coins. Saying yes takes the job; bringing the goods and saying so in a talk with them
-// hands it over (QuestHandIn). The villager's prompt carries the request and its state (QuestFacts).
+// crops or seeds) for coins. Saying yes takes the job. From then on the player's inventory decides: talking
+// to the villager while carrying the goods hands them over (QuestHandIn), whatever the words. Without them,
+// the model sorts what the player's words mean for the request (ai::QuestIntentPrompt) and the villager is
+// told how things stand (QuestIntentHeard), so it never thanks the player for goods they don't have.
+// The villager's prompt carries the request and its state (QuestFacts).
 // The villager's words come from the model (ai::ApproachPrompt); everything else is decided here.
 #include "Scene.h"
 #include <algorithm>
@@ -23,30 +26,9 @@ constexpr double kBetweenAsks = 2.5;           // game hours from one request to
 constexpr double kWalkFor = 1.0;               // game hours a villager spends trying to reach the player
 constexpr float kNoAskBelow = -.6f;            // villagers who hate the player don't come asking
 
-std::string Low(std::string s) {
-    for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-bool HasAny(const std::string& t, std::initializer_list<const char*> words) {
-    for (const char* w : words) if (t.find(w) != std::string::npos) return true;
-    return false;
-}
-// "here are your pumpkins", "I brought the seeds", "take them": the player hands something over.
-// "I don't have them yet", "not yet", "I'll bring them later" are not a hand-in.
-bool HandsOver(const std::string& said, const std::string& good, int kind) {
-    const std::string t = " " + Low(said) + " ";
-    if (HasAny(t, {"not yet", "don't have", "dont have", "haven't", "havent", "didn't", "didnt", "can't", "cant ", "later", "tomorrow",
-                   "will bring", "i'll bring", "ill bring", "going to bring", "gonna bring", "soon", " no ", " no,", " no."}))
-        return false;
-    // A question ("you wanted 4 pumpkins, right?") is not a hand-in unless it holds them out ("here, happy?").
-    if (t.find('?') != std::string::npos && !HasAny(t, {"here", "brought", "take them", "take these"})) return false;
-    if (HasAny(t, {"here ", "here,", "here.", "here!", "brought", "got your", "got the", "have your", "have the", "take them",
-                   "take it", "take these", "for you", "hand ", "handing", "deliver", "as promised", "as you asked", "you asked for",
-                   "your request", "your order"}))
-        return true;
-    // Naming the goods ("4 pumpkins", "the carrot seeds") with a giving word.
-    const std::string name = Low(good == "seeds" ? std::string(CropName(kind)) + " seed" : CropName(kind));
-    return t.find(name) != std::string::npos && HasAny(t, {"give", "gave", "have", "got", "brought", "these", "those", "them"});
+// "carry none", "carry only 2 pumpkins"
+std::string Carry(int have, const std::string& good, int kind) {
+    return have == 0 ? std::string("carry none") : "carry only " + Goods(have, good, kind);
 }
 }
 
@@ -84,49 +66,77 @@ void Scene::QuestAnswer(NPC& npc, const std::string& said) {
     }
 }
 
+bool Scene::QuestWaiting(const NPC& npc) const {
+    return quest.npcId == npc.GetId() && quest.state == Quest::Accepted && !quest.handedOver;
+}
+
+std::string Scene::QuestGoods() const { return Goods(quest.amount, quest.good, quest.kind); }
+
+int Scene::QuestCarried() const { return (quest.good == "crops" ? purse.crops : purse.seeds)[quest.kind]; }
+
 std::string Scene::QuestFacts(const NPC& npc) {
-    if (quest.npcId != npc.GetId() || quest.state != Quest::Accepted || quest.handedOver) return "";
-    const std::string goods = Goods(quest.amount, quest.good, quest.kind);
-    const int have = (quest.good == "crops" ? purse.crops : purse.seeds)[quest.kind];
+    if (!QuestWaiting(npc)) return "";
+    const std::string goods = QuestGoods();
+    const int have = QuestCarried();
     const int hoursLeft = std::max(1, int(std::ceil(quest.until - clock.totalHours)));
     std::string s = "Your request to the traveller: you asked them to bring you " + goods + " for " + std::to_string(quest.reward) +
                     " coins, and they agreed. They have " + std::to_string(hoursLeft) + " hours left. ";
     if (have >= quest.amount)
-        s += "They carry the " + goods + " now. When they hand them over, you get them and pay the coins; you don't have to give or buy anything yourself.";
+        s += "They carry the " + goods + " now.";
     else
-        s += "They " + (have == 0 ? std::string("carry none yet") : "carry only " + Goods(have, quest.good, quest.kind)) +
-             ", so they can't hand the " + goods + " over yet. Don't say you got them.";
+        s += "They " + Carry(have, quest.good, quest.kind) + ", so the request is not done yet and they can't hand the " + goods +
+             " over. Don't say you got them.";
     return s;
 }
 
-std::string Scene::QuestHandIn(NPC& npc, const std::string& said, const std::string& lastAsked, bool& handedIn) {
-    handedIn = false;
-    if (quest.npcId != npc.GetId() || quest.state != Quest::Accepted || quest.handedOver) return "";
-    // A bare "yes" counts only as the answer to the villager asking about the goods.
-    const std::string asked = Low(lastAsked);
-    const bool askedAbout = asked.find(Low(CropName(quest.kind))) != std::string::npos || HasAny(asked, {"bring", "brought", "request"});
-    const bool offers = HandsOver(said, quest.good, quest.kind) || (askedAbout && ai::SaysYes(said));
-    if (!offers) return "";
-    const std::string goods = Goods(quest.amount, quest.good, quest.kind);
-    int& have = (quest.good == "crops" ? purse.crops : purse.seeds)[quest.kind];
-    if (have < quest.amount)
-        return "The traveller talks as if they brought your " + goods + ", but they " +
-               (have == 0 ? std::string("carry none") : "carry only " + Goods(have, quest.good, quest.kind)) +
-               ". Nothing changes hands and you pay nothing; tell them so. Your request still stands.";
+std::string Scene::QuestHandIn(NPC& npc) {
+    if (!QuestWaiting(npc) || QuestCarried() < quest.amount) return "";
+    const std::string goods = QuestGoods();
     const int reward = quest.reward; // EndQuest clears the request
     quest.handedOver = true;
-    handedIn = true;
-    have -= quest.amount;
+    (quest.good == "crops" ? purse.crops : purse.seeds)[quest.kind] -= quest.amount;
     purse.money += quest.reward;
     auto& t = npc.EditTraits();
     if (quest.good == "crops") t.numCrops += quest.amount; else t.seeds += quest.amount;
     t.money = std::max(0, t.money - quest.reward);
     dialogue.AdjustRelationship(npc.GetId(), .15f);
-    dialogue.RememberDeed(*this, npc.GetId(), "the traveller brought you the " + goods + " you asked for, and you paid " + std::to_string(quest.reward) + " coins", 6);
-    dialogue.AddNote("(You hand over " + goods + ". " + npc.GetTraits().name + " pays you " + std::to_string(quest.reward) + " coins.)");
-    EndQuest("Request done: " + npc.GetTraits().name + " paid you " + std::to_string(quest.reward) + " coins");
-    return "The traveller has just handed you the " + goods + " you asked for, and you paid them " + std::to_string(reward) +
+    dialogue.RememberDeed(*this, npc.GetId(), "the traveller brought you the " + goods + " you asked for, and you paid them " + std::to_string(reward) + " coins", 6);
+    dialogue.AddNote("(You hand " + npc.GetTraits().name + " the " + goods + ". " + npc.GetTraits().name + " pays you " + std::to_string(reward) + " coins.)");
+    EndQuest("Request done: " + npc.GetTraits().name + " paid you " + std::to_string(reward) + " coins");
+    return "The traveller has just come to you and handed you the " + goods + " you asked for, and you paid them " + std::to_string(reward) +
            " coins. Your request is done. Thank them; don't give or pay anything more.";
+}
+
+std::string Scene::QuestIntentHeard(NPC& npc, ai::QuestIntent intent) {
+    if (!QuestWaiting(npc)) return "";
+    const std::string goods = QuestGoods();
+    const std::string carry = Carry(QuestCarried(), quest.good, quest.kind);
+    const int hoursLeft = std::max(1, int(std::ceil(quest.until - clock.totalHours)));
+    if (intent != ai::QuestIntent::Never) quest.doubted = false;
+    switch (intent) {
+    case ai::QuestIntent::Give:
+        return "The traveller talks as if they brought your " + goods + ", but they " + carry +
+               ". Nothing changes hands and you pay nothing; tell them so. Your request still stands.";
+    case ai::QuestIntent::NotYet:
+        return "The traveller hasn't brought your " + goods + " yet (they " + carry + ") and says they will bring them later. They have " +
+               std::to_string(hoursLeft) + " hours left. Your request still stands; nothing changes hands.";
+    case ai::QuestIntent::Ask:
+        return QuestFacts(npc);
+    case ai::QuestIntent::Never:
+        // Twice, to be sure: a misheard "not yet" must not throw the job away.
+        if (!quest.doubted) {
+            quest.doubted = true;
+            return "The traveller sounds as if they won't bring your " + goods + " after all. Ask them if they mean it; your request "
+                   "still stands for now.";
+        }
+        dialogue.AdjustRelationship(npc.GetId(), -.05f);
+        dialogue.RememberDeed(*this, npc.GetId(), "the traveller agreed to bring you " + goods + ", then told you they won't after all", 4);
+        EndQuest("You call off " + npc.GetTraits().name + "'s request");
+        return "The traveller just told you they won't bring your " + goods + " after all. Your request is off; you no longer expect "
+               "anything from them.";
+    default:
+        return "";
+    }
 }
 
 void Scene::StartQuest(NPC& npc) {

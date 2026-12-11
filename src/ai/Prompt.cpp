@@ -211,6 +211,66 @@ std::string ApproachPrompt(const std::string& facts, float liking, const std::st
            request + ". In return you offer " + reward + ". Ask them in one or two sentences, in your own way.]";
 }
 
+const char* kQuestIntentSchema = R"({"type":"object","properties":{"intent":{"type":"string","enum":["give","not_yet","never","ask","other"]}},"required":["intent"]})";
+
+std::vector<ChatMessage> QuestIntentPrompt(const std::string& goods, const std::string& asked, const std::string& said) {
+    // Kept in step with tools/finetune/eval_quest_memory.py, which scores these exact examples on the model.
+    struct Shot { const char *goods, *asked, *said, *intent; };
+    static const Shot shots[] = {
+        {"3 carrots", "", "here, the carrots you wanted", "give"},
+        {"3 carrots", "", "I don't have the carrots yet", "not_yet"},
+        {"2 wheat", "", "I'll bring the wheat tomorrow", "not_yet"},
+        {"3 carrots", "", "sorry, I won't get you any carrots", "never"},
+        {"3 carrots", "", "how many carrots was it?", "ask"},
+        {"2 wheat", "", "good morning!", "other"},
+        {"4 carrot seeds", "", "take these, as promised", "give"},
+        {"2 wheat", "", "my wheat isn't ready yet", "not_yet"},
+        {"3 carrots", "", "find someone else for that", "never"},
+        {"2 wheat", "", "who fixed your fence?", "other"},
+        {"2 wheat", "", "do you still want the wheat?", "ask"},
+        {"3 carrots", "", "I love carrots", "other"},
+        {"2 wheat", "Did you bring my wheat?", "yes", "give"},
+        {"3 carrots", "", "sorry, not yet", "not_yet"},
+        {"2 wheat", "", "I haven't got any wheat", "not_yet"},
+        {"3 carrots", "", "they're not ripe, give me time", "not_yet"},
+        {"3 carrots", "", "I'm not doing it, forget the carrots", "never"},
+        {"2 wheat", "Have you got my wheat, then?", "no, not yet", "not_yet"},
+    };
+    const auto user = [](const std::string& g, const std::string& a, const std::string& s) {
+        return "Request: " + g + "\n" + (a.empty() ? "" : "Villager: " + a + "\n") + "Traveller: " + s;
+    };
+    std::vector<ChatMessage> m{{"system",
+        "You sort what the traveller says to a villager who asked them to bring something. Labels: give (they hand it over "
+        "right now), not_yet (they don't have it yet, or will bring it later), never (they won't bring it at all), ask (a "
+        "question about the request), other (anything else)."}};
+    for (const auto& s : shots) {
+        m.push_back({"user", user(s.goods, s.asked, s.said)});
+        m.push_back({"assistant", std::string("{\"intent\":\"") + s.intent + "\"}"});
+    }
+    m.push_back({"user", user(goods, asked, said)});
+    return m;
+}
+
+QuestIntent ParseQuestIntent(const std::string& text) {
+    const auto start = text.find('{'), end = text.rfind('}');
+    if (start == std::string::npos || end == std::string::npos || end < start) return QuestIntent::Other;
+    try {
+        const std::string v = nlohmann::json::parse(text.substr(start, end - start + 1)).value("intent", std::string());
+        return v == "give" ? QuestIntent::Give : v == "not_yet" ? QuestIntent::NotYet : v == "never" ? QuestIntent::Never
+             : v == "ask" ? QuestIntent::Ask : QuestIntent::Other;
+    } catch (...) { return QuestIntent::Other; }
+}
+
+const char* QuestIntentName(QuestIntent intent) {
+    switch (intent) {
+    case QuestIntent::Give: return "give";
+    case QuestIntent::NotYet: return "not_yet";
+    case QuestIntent::Never: return "never";
+    case QuestIntent::Ask: return "ask";
+    default: return "other";
+    }
+}
+
 std::string RoleOf(const NPCTraits& t) {
     return t.IsKeeper() ? "the tavern keeper" : t.IsMerchant() ? "the merchant" : "a farmer";
 }

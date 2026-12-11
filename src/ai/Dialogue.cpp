@@ -132,15 +132,28 @@ void Dialogue::Open(Scene& scene, NPC& npc) {
     const float r = relationship[npcId];
     lines.push_back({false, std::string(r > .2f ? "(" + npc.GetTraits().name + " smiles, glad to see you.)"
                                                 : "(" + npc.GetTraits().name + " stops and turns to you.)")});
+    // Coming back with what this villager asked for: the goods change hands as the talk opens, and the
+    // villager speaks first to thank the player (or hears it with the player's first line, model still loading).
+    if (const std::string done = scene.QuestHandIn(npc); !done.empty()) {
+        if (!ModelReady()) { TellVillager(done); return; }
+        settledThisTurn = true; // the thanks gives, sells and buys nothing
+        SpeakFirst(scene, "[" + WorldFacts(scene, npc) + "\n" + FeelingLine(Relationship(npcId)) + "\n" + done +
+                              " Say it in one or two sentences, in your own way.]");
+    }
 }
 
 void Dialogue::OpenApproach(Scene& scene, NPC& npc, const std::string& prompt) {
     Open(scene, npc);
     lines.back().text = "(" + npc.GetTraits().name + " walks up to you.)";
     if (!ModelReady()) { Close(scene); return; }
+    approaching = true;
+    SpeakFirst(scene, prompt);
+}
+
+void Dialogue::SpeakFirst(Scene& scene, const std::string& prompt) {
     history.push_back({"user", prompt});
     pendingPlayerText.clear();
-    approaching = true;
+    speakingFirst = true;
     retried = true; // no second try: there is no player line to ask again
     lines.push_back({false, ""});
     SubmitReply(scene, -1);
@@ -161,6 +174,8 @@ void Dialogue::Close(Scene& scene) {
     if (!IsOpen()) return;
     if (request) { llm.Cancel(request); request = 0; }
     if (queryRequest) { embedder.Cancel(queryRequest); queryRequest = 0; }
+    if (intentRequest) { llm.Cancel(intentRequest); intentRequest = 0; }
+    approaching = speakingFirst = false;
     NPCStateRow state;
     if (NPC* npc = scene.FindNPC(npcId)) {
         db.LoadState(npcId, state);
@@ -188,26 +203,84 @@ bool Dialogue::Send(Scene& scene, const std::string& rawText) {
     for (auto it = lines.rbegin(); it != lines.rend(); ++it)
         if (!it->fromPlayer && !it->text.empty() && it->text[0] != '(') { lastAsked = it->text; break; }
     lines.push_back({true, text});
-    // A request handed in through the talk: the goods change hands before the villager answers, and the
-    // villager is told so (or told the player doesn't carry them after all).
-    const std::string handIn = scene.QuestHandIn(*npc, text, lastAsked, settledThisTurn);
-    if (!handIn.empty()) TellVillager(handIn);
-    // A deal on the table goes through (or not) before the villager answers; a "yes" that just handed
-    // in a request answers the request, not the deal.
-    if (!settledThisTurn) scene.AnswerOffer(*npc, text);
     pendingPlayerText = text;
-    pendingQuery = ExpandQuery(scene, text);
     reply.clear();
     lines.push_back({false, ""});
+    // A request this villager waits on: the player's inventory decides. Carrying the goods hands them over
+    // now, whatever the words (they may have got them during the talk). Without them, the model first sorts
+    // what the words mean for the request, so the villager hears how things stand before answering.
+    if (const std::string handIn = scene.QuestHandIn(*npc); !handIn.empty()) {
+        TellVillager(handIn);
+        settledThisTurn = true;
+    } else if (scene.QuestWaiting(*npc) && ModelReady()) {
+        LlmRequest r;
+        r.messages = QuestIntentPrompt(scene.QuestGoods(), lastAsked, text);
+        r.slot = int(scene.npcs.size()); // a slot of its own (llm.json "slots": villagers + 1), so its examples stay cached
+        r.maxTokens = 12;
+        r.temperature = 0;
+        r.jsonSchema = kQuestIntentSchema;
+        intentRaw.clear();
+        intentAsked = lastAsked;
+        intentRequest = SubmitLogged(scene, npcId, "quest intent", std::move(r));
+        intentSentAt = Seconds();
+        return true;
+    }
+    Recall(scene);
+    return true;
+}
+
+void Dialogue::IntentHeard(Scene& scene, const std::string& raw) {
+    intentRequest = 0;
+    NPC* npc = scene.FindNPC(npcId);
+    if (!npc) { Close(scene); return; }
+    const QuestIntent intent = ParseQuestIntent(raw);
+    scene.Log(npc->GetTraits().name + "'s request, the player's words: " + QuestIntentName(intent));
+    if (const std::string heard = scene.QuestIntentHeard(*npc, intent); !heard.empty()) TellVillager(heard);
+    Recall(scene);
+}
+
+void Dialogue::Recall(Scene& scene) {
+    NPC* npc = scene.FindNPC(npcId);
+    if (!npc) { Close(scene); return; }
+    // A deal on the table goes through (or not) before the villager answers; a line that just handed in a
+    // request answers the request, not the deal.
+    if (!settledThisTurn) scene.AnswerOffer(*npc, pendingPlayerText);
+    pendingQuery = ExpandQuery(scene, pendingPlayerText);
     if (EmbedderReady()) { // recall by meaning needs the words' vector first (a few ms)
         LlmRequest r;
         r.embedInput = pendingQuery;
         queryRequest = embedder.Submit(std::move(r));
         querySentAt = Seconds();
-        return true;
+        return;
     }
     Ask(scene, nullptr);
-    return true;
+}
+
+// The header the villager model was trained on for memories of the player (tools/finetune/build_dataset.py).
+static const char* kWithPlayerHeader = "Your earlier talks and dealings with this traveller (the person in front of you; speak to them as 'you'):\n";
+
+// Memories of the player as prompt lines, oldest first. Deeds ("the traveller chased the crows off your field")
+// are marked as the traveller's, and one done on several days is said once ("Day 4 afternoon and Day 3 evening: ..."),
+// so a list of the same line doesn't read as the villager's own routine. deed: set when a marked deed is among them.
+static std::string PlayerMemoryLines(std::vector<Memory> memories, bool& deed) {
+    std::sort(memories.begin(), memories.end(), [](const Memory& a, const Memory& b) { return a.gameTime < b.gameTime; });
+    std::vector<std::pair<std::string, std::string>> lines; // what, when
+    std::set<long long> seen;
+    for (const auto& m : memories) {
+        if (m.id && !seen.insert(m.id).second) continue;
+        const std::string what = EmbedText(m.text);
+        const std::string when = what.size() < m.text.size() ? m.text.substr(0, m.text.size() - what.size() - 2) : "";
+        auto it = std::find_if(lines.begin(), lines.end(), [&](const auto& l) { return l.first == what; });
+        if (it == lines.end()) lines.push_back({what, when});
+        else if (!when.empty()) it->second = when + (it->second.empty() ? "" : " and " + it->second); // newest first
+    }
+    std::string s;
+    for (const auto& [what, when] : lines) {
+        const bool byTraveller = what.rfind("the traveller ", 0) == 0 && what.rfind("the traveller told you", 0) != 0;
+        deed |= byTraveller;
+        s += "- " + (when.empty() ? "" : when + ": ") + what + (byTraveller ? " (the traveller did this, not you)" : "") + "\n";
+    }
+    return s;
 }
 
 void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
@@ -220,8 +293,11 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
     const bool first = history.size() == 1;
     // Memories of the traveller apart from the rest (chats with neighbours, things seen or heard), so the
     // villager never quotes to the player what it once said to another villager.
-    std::string withPlayer, elsewhere;
-    const auto sortMemory = [&](const Memory& m) { (m.about == "player" ? withPlayer : elsewhere) += "- " + m.text + "\n"; };
+    std::vector<Memory> playerMemories;
+    std::string elsewhere;
+    const auto sortMemory = [&](const Memory& m) { if (m.about == "player") playerMemories.push_back(m); else elsewhere += "- " + m.text + "\n"; };
+    bool deedShown = false;
+    const auto withPlayerLines = [&] { return PlayerMemoryLines(playerMemories, deedShown); };
     if (first) {
         // First turn: live facts, the request this villager waits on, earlier talks with the player, and what else fits.
         content = "[" + WorldFacts(scene, *npc) + "\n" + FeelingLine(Relationship(npcId)) + "\n";
@@ -230,13 +306,10 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
         std::vector<long long> exclude;
         for (const auto& m : talks) exclude.push_back(m.id);
         const auto recalled = db.Recall(npcId, pendingQuery, 3, now, exclude, queryEmbedding);
+        for (const auto& m : talks) sortMemory(m);
         for (const auto& m : recalled) if (m.about == "player") sortMemory(m);
-        if (talks.empty() && withPlayer.empty()) content += "You have never spoken with this traveller before.\n";
-        else {
-            content += "Your earlier talks and dealings with this traveller (the person in front of you; speak to them as 'you'):\n";
-            for (const auto& m : talks) content += "- " + m.text + "\n";
-            content += withPlayer;
-        }
+        if (playerMemories.empty()) content += "You have never spoken with this traveller before.\n";
+        else content += std::string(kWithPlayerHeader) + withPlayerLines();
         for (const auto& m : recalled) { if (m.about != "player") sortMemory(m); exclude.push_back(m.id); }
         if (!elsewhere.empty())
             content += "Other things you remember from village life (the traveller was not there; never say you told them these):\n" + elsewhere;
@@ -249,9 +322,9 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
             sortMemory(m);
             shownMemories.push_back(m.id);
         }
-        if (!withPlayer.empty() || !elsewhere.empty()) {
+        if (!playerMemories.empty() || !elsewhere.empty()) {
             content = "[";
-            if (!withPlayer.empty()) content += "You recall from your talks with the traveller:\n" + withPlayer;
+            if (!playerMemories.empty()) content += std::string(kWithPlayerHeader) + withPlayerLines();
             if (!elsewhere.empty()) content += "You recall from village life (not said to or by the traveller):\n" + elsewhere;
             content += "]\n";
         }
@@ -259,6 +332,9 @@ void Dialogue::Ask(Scene& scene, const std::vector<float>* queryEmbedding) {
     if (!toldVillager.empty()) { content += "[" + toldVillager + "]\n"; toldVillager.clear(); }
     if (!happened.empty()) { content += "[What just happened: " + happened + " It is done: say nothing against it.]\n"; happened.clear(); }
     content += "Traveller: " + text;
+    // Small models take "the traveller chased the crows off your field" as their own deed when asked about it
+    // ("Who scared the crows?" "Me!"). Said right before the answer, the reminder sticks best.
+    if (deedShown) content += "\n(What the traveller did, they did, not you: speak of it to them as 'you'.)";
     history.push_back({"user", content});
 
     if (!ModelReady()) {
@@ -377,6 +453,11 @@ void Dialogue::Update(Scene& scene) {
         LogEvent(e);
         if (warmups.count(e.request)) { if (e.kind != LlmEvent::Token) warmups.erase(e.request); continue; }
         if (chatting && e.request == chat.request) { OnChatEvent(scene, e); continue; }
+        if (intentRequest && e.request == intentRequest) {
+            if (e.kind == LlmEvent::Token) intentRaw += e.text;
+            else IntentHeard(scene, e.kind == LlmEvent::Done ? intentRaw : ""); // an error counts as "other"
+            continue;
+        }
         if (e.request != request) continue; // a cancelled or finished conversation
         if (e.kind == LlmEvent::Token) {
             reply += e.text;
@@ -412,6 +493,12 @@ void Dialogue::Update(Scene& scene) {
             scene.Log("Chat " + npcId + ": " + lastTiming);
             Finish(scene, e.truncated);
         }
+    }
+    // The player never waits long on the sorting: past two seconds, the words count as "other".
+    if (intentRequest && Seconds() - intentSentAt > 2.0) {
+        llm.Cancel(intentRequest);
+        scene.Log("Sorting the player's words about the request took too long; going on without it.");
+        IntentHeard(scene, "");
     }
     UpdateChatter(scene);
     if (const long long hour = (long long)std::floor(scene.clock.totalHours); hour != lastSavedHour) {
@@ -539,9 +626,10 @@ void Dialogue::Finish(Scene& scene, bool truncated) {
     }
     requestedActions.push_back({npcId, action, "", pendingPlayerText}); // say_only too: a "yes" can take a deal
 
-    if (approaching) { // the villager spoke first: remember the ask, nothing was said to answer
-        approaching = false;
-        RememberDeed(scene, npcId, "you walked up to the traveller and asked: \"" + Clip(said, 200) + "\"", 3);
+    if (speakingFirst) { // the villager spoke first: nothing was said to answer
+        speakingFirst = false;
+        if (approaching) RememberDeed(scene, npcId, "you walked up to the traveller and asked: \"" + Clip(said, 200) + "\"", 3);
+        approaching = false; // a hand-in's thanks: the deed is already remembered (Scene::QuestHandIn)
         return;
     }
     Memory m;

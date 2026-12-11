@@ -11,7 +11,9 @@ What goes in:
     the traveller" line the game now sends.
   * The cases below, written for the conversation actions: going somewhere (also "you go first, I'll
     follow"), following and stopping, asking for money, trades and answering an offer, insults, villagers
-    who can't stand the player, and villagers walking up to the player with a request.
+    who can't stand the player, villagers walking up to the player with a request, the player asking about
+    something they did for the villager (it was the player, never the villager), and a taken request: the
+    thanks once the goods are handed over, and "not done yet" while the player doesn't carry them.
 Villagers here are rougher than in the first set: blunt, grumpy, sometimes rude, cursing now and then.
 """
 import json, os, random, re, sys
@@ -473,9 +475,101 @@ def approach_case(name):
         else: msgs += [u("Traveller: " + random.choice(NO + ["Not now.", "I'm busy, sorry."])), a(answer(pick(QUEST_NO[st.tone])))]
     add("approach", name, msgs)
 
+# The player's deeds in the villager's memory (src/ai/Dialogue.cpp PlayerMemoryLines, scene/VillageEvents.cpp):
+# asked about them, the villager says it was the player ("you"), never itself.
+WITH_PLAYER = "Your earlier talks and dealings with this traveller (the person in front of you; speak to them as 'you'):\n"
+DEED_NOTE = "\n(What the traveller did, they did, not you: speak of it to them as 'you'.)"
+DEEDS = [
+    ("the traveller chased the crows and foxes off your field", ["who scared the crows out of your fields", "who chased the crows off your field?",
+     "do you know who chased off those crows?", "remember the crows on your field?", "who kept the foxes away from your crops?"],
+     ["You did, and I'm grateful.", "That was you! Saved my {crop}.", "You, of course. Those crows would've had the lot.",
+      "Why, you did. I saw you waving them off."], ["You did. I noticed.", "That was you. I'll give you that."], ["You did. Doesn't make us friends."]),
+    ("the traveller chased a thief off your field in the night and saved {n} crops", ["who chased that thief off my field?",
+     "do you remember who saved your crops last night?", "who stopped the thief?", "did anyone help you with that thief?"],
+     ["You did! Saved {n} of my {crop}, you did.", "That was you, and I won't forget it.", "You chased him off. I owe you."],
+     ["You did. I owe you for that.", "That was you. Fair's fair."], ["You did. I'm still not sure why."]),
+    ("the traveller brought you the {goods} you asked for, and you paid them {c} coins", ["did I ever bring you anything?",
+     "remember what I brought you?", "who brought you those {plural}?", "were the {plural} I brought any good?"],
+     ["You brought me the {goods}, and I paid you {c} coins. Good ones, too.", "You did, the {goods}. Thank you again.",
+      "Those were yours, the {goods}. Lovely."], ["You brought the {goods}. I paid you. We're square.", "The {goods}, from you. Fine ones."],
+     ["You brought the {goods}. I paid. That's all."]),
+]
+
+def deed_line(st, text):
+    when = f"Day {max(1, st.day - random.randint(0, 2))} {random.choice(['morning', 'afternoon', 'evening'])}"
+    if random.random() < .35: when = f"Day {st.day} {random.choice(['afternoon', 'evening'])} and " + when
+    return f"- {when}: {text} (the traveller did this, not you)\n"
+
+def deed_case(name):
+    st = State(name, tone=random.choice(["warm", "warm", "warm", "cold", "hate"]))
+    deed, asks, warm, cold, hate = random.choice(DEEDS if ROLE[name] == "farmer" else DEEDS[2:])
+    crop = st.grows or random.choice(CROPS)
+    wanted = random.choice([x for x in CROPS if x != crop])
+    n, c = random.randint(2, 5), random.choice([8, 10, 12, 15, 20])
+    slots = dict(crop=PLURAL[crop], n=n, goods=f"{n} {PLURAL[wanted]}", plural=PLURAL[wanted], c=c)
+    line = deed_line(st, deed.format(**slots))
+    ask = random.choice(asks).format(**slots)
+    say = voiced(name, st.tone, random.choice({"warm": warm, "cold": cold, "hate": hate}[st.tone]).format(**slots))
+    if random.random() < .5:  # the first line of a talk: the facts block lists the deed
+        msgs = [u("[" + st.facts() + "\n" + feeling(st.liking) + "\n" + WITH_PLAYER + line + "]\nTraveller: " + ask + DEED_NOTE), a(answer(say))]
+    else:                     # later in a talk: recalled by the player's words
+        hello = random.choice(SMALL)
+        msgs = [u(first_user(st, hello)), a(answer(voiced(name, st.tone, pick({"hate": SMALL_HATE, "cold": SMALL_COLD, "warm": SMALL_WARM}[st.tone])))),
+                u("[" + WITH_PLAYER + line + "]\nTraveller: " + ask + DEED_NOTE), a(answer(say))]
+    add("deed", name, msgs)
+
+# A taken request (src/scene/Quests.cpp): the player's inventory decides. Carrying the goods hands them over as the
+# talk opens and the villager thanks them; without them, the villager hears how things stand and never says it got them.
+THANKS = {"warm": ["Oh, the {goods}! Thank you, they're perfect.", "You brought them! Thank you, that's a weight off.",
+                   "Lovely {plural}. Worth every coin, thank you."],
+          "cold": ["The {goods}. Good. Thanks.", "Hm, you actually brought them. Thanks."],
+          "hate": ["Hmph. You brought them. Fine, thanks.", "The {goods}. About time. Thanks, I suppose."]}
+NOT_DONE = {"warm": ["You've no {plural} on you yet. Bring them when you have them.", "That's not {goods}, is it? Bring them when you can.",
+                     "No {plural} yet, I see. I'll wait."],
+            "cold": ["You're not carrying any {plural}. Come back when you are.", "Where are they? You've got none on you."],
+            "hate": ["You've got nothing. Don't waste my time.", "No {plural}. Typical."]}
+LATER_OK = {"warm": ["Alright, I'll be waiting. Don't forget.", "Take your time, just don't forget me."],
+            "cold": ["Fine. Don't take too long.", "Later, then. Don't make me chase you."],
+            "hate": ["Later. Sure. We'll see.", "Of course you haven't. Hurry up."]}
+
+def quest_facts(goods, c, hours, carry):
+    return (f"Your request to the traveller: you asked them to bring you {goods} for {c} coins, and they agreed. They have {hours} hours left. "
+            f"They {carry}, so the request is not done yet and they can't hand the {goods} over. Don't say you got them.")
+
+def quest_thanks_case(name):
+    st = State(name, tone=random.choice(["warm", "warm", "cold", "hate"]))
+    wanted = random.choice([x for x in CROPS if x != st.grows])
+    n, c = random.randint(2, 4), random.choice([8, 10, 12, 15, 20])
+    goods = f"{n} {PLURAL[wanted]}"
+    done = (f"The traveller has just come to you and handed you the {goods} you asked for, and you paid them {c} coins. Your request "
+            "is done. Thank them; don't give or pay anything more. Say it in one or two sentences, in your own way.")
+    add("quest_thanks", name, [u("[" + st.facts() + "\n" + feeling(st.liking) + "\n" + done + "]"),
+                               a(answer(voiced(name, st.tone, pick(THANKS[st.tone], goods=goods, plural=PLURAL[wanted]))))])
+
+def quest_open_case(name):
+    st = State(name, tone=random.choice(["warm", "warm", "cold", "hate"]))
+    wanted = random.choice([x for x in CROPS if x != st.grows])
+    n, c, hours = random.randint(2, 4), random.choice([8, 10, 12, 15, 20]), random.randint(1, 9)
+    goods, have = f"{n} {PLURAL[wanted]}", random.choice([0, 0, 1])
+    carry = "carry none" if have == 0 else f"carry only {have} {wanted if have == 1 else PLURAL[wanted]}"
+    if random.random() < .55:
+        said = random.choice([f"here are your {PLURAL[wanted]}", "here you go", "I brought them", f"got your {PLURAL[wanted]}!", "yes, here"])
+        told = (f"The traveller talks as if they brought your {goods}, but they {carry}. Nothing changes hands and you pay nothing; "
+                "tell them so. Your request still stands.")
+        bank = NOT_DONE[st.tone]
+    else:
+        said = random.choice(["not yet, sorry", "I'll bring them later", f"my {PLURAL[wanted]} aren't ready yet", "working on it", "soon, I promise"])
+        told = (f"The traveller hasn't brought your {goods} yet (they {carry}) and says they will bring them later. They have {hours} hours "
+                "left. Your request still stands; nothing changes hands.")
+        bank = LATER_OK[st.tone]
+    first = ("[" + st.facts() + "\n" + feeling(st.liking) + "\n" + quest_facts(goods, c, hours, carry) + "\n" + talks_block(st, []) + "]\n"
+             + "[" + told + "]\nTraveller: " + said)
+    add("quest_open", name, [u(first), a(answer(voiced(name, st.tone, pick(bank, goods=goods, plural=PLURAL[wanted]))))])
+
 PER_VILLAGER = [(lambda n: go_case(n, GO_FIRST, "go_first"), 22), (lambda n: go_case(n, GO_TO, "go_to"), 22), (follow_case, 18),
                 (stop_case, 16), (stop_two_turn, 10), (stop_errand_case, 6), (money_case, 22), (seeds_ask_case, 14),
-                (trade_case, 36), (sell_to_case, 16), (insult_case, 16), (small_case, 14), (hate_any_case, 16), (approach_case, 18)]
+                (trade_case, 36), (sell_to_case, 16), (insult_case, 16), (small_case, 14), (hate_any_case, 16), (approach_case, 18),
+                (deed_case, 16), (quest_thanks_case, 8), (quest_open_case, 12)]
 scale = .25 if EVAL else 1
 for name in NAMES:
     for fn, n in PER_VILLAGER:

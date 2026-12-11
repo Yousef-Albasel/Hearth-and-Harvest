@@ -124,6 +124,7 @@ public:
         int amount = 0, reward = 0; // reward: coins
         double until = 0;           // game hours: give up walking / the job lapses
         bool handedOver = false;
+        bool doubted = false;       // the player once said they won't bring it; a second time calls it off
     } quest;
     double nextQuestAt = 2;         // game hours
     void UpdateQuests();
@@ -132,10 +133,16 @@ public:
     // The request as the villager in a talk sees it, for their prompt ("" when they asked for nothing):
     // what they asked for, the reward, the deadline and whether the player carries the goods now.
     std::string QuestFacts(const NPC& npc);
-    // A player's line to the giver of a taken request: when it hands the goods over (or says yes to the
-    // villager's "did you bring them?", lastAsked) and the player has them, the goods and coins change hands
-    // here. Returns what the villager is told before answering ("" when the line is not about the request).
-    std::string QuestHandIn(NPC& npc, const std::string& said, const std::string& lastAsked, bool& handedIn);
+    bool QuestWaiting(const NPC& npc) const; // this villager waits on a request the player took
+    std::string QuestGoods() const;          // "4 pumpkins"
+    int QuestCarried() const;                // how many of the requested goods the player carries
+    // The player talks to the giver of a taken request while carrying the goods: they change hands now, whatever
+    // the words. Returns what the villager is told ("" when nothing was handed over).
+    std::string QuestHandIn(NPC& npc);
+    // What the player's words meant for the request (sorted by the model) when they don't carry the goods.
+    // Returns what the villager is told before answering ("" for words that aren't about it). A "never"
+    // said twice calls the request off.
+    std::string QuestIntentHeard(NPC& npc, ai::QuestIntent intent);
     void EndQuest(const std::string& why);
     std::string QuestText();        // "Bring Mara 3 crops (19 coins)" while a request is taken, else ""
     struct Offer { std::string npcId, kind, good; int amount = 0; double until = 0; } offer; // until: game hours

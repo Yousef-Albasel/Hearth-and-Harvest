@@ -44,7 +44,7 @@ public:
     void RememberDeed(Scene& scene, const std::string& npcId, const std::string& what, int importance); // "the traveller brought you 3 crops"
     void Close(Scene& scene);
     bool Send(Scene& scene, const std::string& text); // false while a reply is still coming
-    bool Replying() const { return request != 0 || queryRequest != 0; }
+    bool Replying() const { return request != 0 || queryRequest != 0 || intentRequest != 0; }
 
     const std::vector<ChatLine>& Lines() const { return lines; }
     const std::vector<ChatMessage>& History() const { return history; } // the messages the model gets (village-shot "prompt")
@@ -108,6 +108,9 @@ private:
     void Finish(Scene& scene, bool truncated);
     void MatchWords(const std::string& said, NpcAction& action) const;
     void Ask(Scene& scene, const std::vector<float>* queryEmbedding); // builds the prompt for pendingPlayerText and submits it
+    void Recall(Scene& scene);          // after the player's line is settled: embed it for recall, then Ask
+    void IntentHeard(Scene& scene, const std::string& raw); // the model sorted the player's words about a request
+    void SpeakFirst(Scene& scene, const std::string& prompt); // the villager opens the talk (OpenApproach, a hand-in)
     void PollEmbedder(Scene& scene);
     void SubmitReply(Scene& scene, float temperature); // sends history; temperature < 0: config default
     int SubmitLogged(Scene& scene, const std::string& npcId, const std::string& kind, LlmRequest r); // llm.Submit + PromptLog
@@ -164,7 +167,11 @@ private:
     std::string pendingQuery;           // the player's words plus the names their role words point to (recall)
     int request = 0;
     bool retried = false;               // this reply already broke character once
-    bool approaching = false;           // the villager is speaking first (no player line to answer)
+    bool approaching = false;           // the villager walked up to ask for something (remembered as the ask)
+    bool speakingFirst = false;         // the villager is speaking first (no player line to answer)
+    int intentRequest = 0;              // the model sorting the player's words about a request (QuestIntentPrompt)
+    std::string intentRaw, intentAsked; // its reply so far; the villager's last words before the player's line
+    double intentSentAt = 0;
     std::string toldVillager;           // TellVillager notes waiting for the next player line
     bool settledThisTurn = false;       // a request was handed in with this line: no give/sell/buy on top
     int queryRequest = 0;               // embedding of the player's words, needed before recall
