@@ -1,11 +1,13 @@
 #include "GameHUD.h"
 #include "scene/Scene.h"
 #include "NPC/NPC.h"
+#include "Vendor/imgui/imgui.h"
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <string>
 
 // The HUD's link to the game: reads the scene and the dialogue each frame and hands plain views
 // to the drawing in GameHUD.cpp (which knows nothing of Scene, so tools/hud_preview.cpp can use it).
@@ -51,8 +53,12 @@ void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int
         EndFrame();
         return;
     }
-    if (scene.dialogue.IsOpen()) DrawChat(scene, input);
-    else {
+    if (scene.dialogue.IsOpen()) {
+        if (input.Pressed(GLFW_KEY_F8)) promptDebug = !promptDebug;
+        DrawChat(scene, input);
+        if (promptDebug) DrawPromptDebug(scene);
+    } else {
+        promptDebug = false; promptDebugNpc.clear();
         chatWasOpen = false;
         const auto p = scene.player.GetPosition();
         std::string hint = scene.interactionMessage;
@@ -121,4 +127,95 @@ void GameHUD::DrawBubbles(Scene& scene, const glm::mat4& viewProjection) {
     }
     std::sort(pending.begin(), pending.end(), [](const Pending& a, const Pending& b) { return a.distance > b.distance; });
     for (const auto& p : pending) DrawBubble(p.anchor, p.name, *p.lines, p.reveal, p.alpha, p.rise, p.thinking);
+}
+
+// F8 while talking: what each villager's model was given for every reply, exactly as sent.
+namespace {
+std::string RecordText(const ai::Dialogue::PromptRecord& r, const std::string& name) {
+    std::string out = "=== " + name + " | " + r.kind + " | " + r.when + " | " + r.status + " ===\n";
+    char settings[160];
+    std::snprintf(settings, sizeof settings, "slot %d, temperature %.2f, max tokens %d, JSON reply: %s\n",
+                  r.slot, r.temperature, r.maxTokens, r.jsonSchema ? "yes" : "no");
+    out += settings;
+    if (!r.stop.empty()) {
+        out += "stop:";
+        for (const auto& s : r.stop) {
+            std::string shown;
+            for (char c : s) shown += c == '\n' ? std::string("\\n") : std::string(1, c);
+            out += " \"" + shown + "\"";
+        }
+        out += "\n";
+    }
+    for (const auto& m : r.messages) out += "\n--- " + m.role + " ---\n" + m.content + "\n";
+    out += "\n--- model reply (raw) ---\n" + r.reply + "\n";
+    return out;
+}
+void WrappedText(const std::string& text) {
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+    ImGui::PopTextWrapPos();
+}
+}
+
+void GameHUD::DrawPromptDebug(Scene& scene) {
+    auto& dialogue = scene.dialogue;
+    const auto nameOf = [&](const std::string& id) {
+        const NPC* npc = scene.FindNPC(id);
+        return npc ? npc->GetTraits().name : id;
+    };
+    const std::string shown = promptDebugNpc.empty() ? dialogue.TalkingTo() : promptDebugNpc;
+    ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(760, 640), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Villager prompts (F8)", &promptDebug)) { ImGui::End(); return; }
+    if (ImGui::BeginCombo("Villager", nameOf(shown).c_str())) {
+        if (ImGui::Selectable(("Talking to: " + nameOf(dialogue.TalkingTo())).c_str(), promptDebugNpc.empty())) promptDebugNpc.clear();
+        for (const auto& npc : scene.npcs)
+            if (ImGui::Selectable(npc->GetTraits().name.c_str(), promptDebugNpc == npc->GetId())) promptDebugNpc = npc->GetId();
+        ImGui::EndCombo();
+    }
+    std::vector<const ai::Dialogue::PromptRecord*> records;
+    for (const auto& r : dialogue.PromptLog()) if (r.npcId == shown) records.push_back(&r);
+    ImGui::SameLine();
+    if (ImGui::Button("Copy all") && !records.empty()) {
+        std::string all;
+        for (const auto* r : records) all += RecordText(*r, nameOf(shown)) + "\n";
+        ImGui::SetClipboardText(all.c_str());
+    }
+    ImGui::TextDisabled("%zu requests kept for %s (newest first). Token counts are estimates (~3.5 characters each).",
+                        records.size(), nameOf(shown).c_str());
+    if (dialogue.Replying() && shown == dialogue.TalkingTo()) ImGui::TextColored(ImVec4(1, .8f, .3f, 1), "Building or streaming a reply...");
+    ImGui::Separator();
+    ImGui::BeginChild("records");
+    for (size_t n = records.size(); n-- > 0;) {
+        const auto& r = *records[n];
+        size_t chars = 0;
+        for (const auto& m : r.messages) chars += m.content.size();
+        char header[256];
+        std::snprintf(header, sizeof header, "#%zu  %s  |  %s  |  %s  |  %zu messages, ~%zu tokens###rec%d",
+                      n + 1, r.kind.c_str(), r.when.c_str(), r.status.c_str(), r.messages.size(), chars * 2 / 7, r.request);
+        if (!ImGui::CollapsingHeader(header, n + 1 == records.size() ? ImGuiTreeNodeFlags_DefaultOpen : 0)) continue;
+        ImGui::PushID(r.request);
+        if (ImGui::SmallButton("Copy this request")) ImGui::SetClipboardText(RecordText(r, nameOf(shown)).c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("slot %d, temperature %.2f, max tokens %d%s", r.slot, r.temperature, r.maxTokens, r.jsonSchema ? ", JSON reply" : "");
+        for (size_t i = 0; i < r.messages.size(); ++i) {
+            const auto& m = r.messages[i];
+            char label[96];
+            std::snprintf(label, sizeof label, "%s  (%zu chars)###m%zu", m.role.c_str(), m.content.size(), i);
+            // The system prompt and the newest message start open; older turns stay folded.
+            const bool open = i == 0 || i + 1 == r.messages.size();
+            if (ImGui::TreeNodeEx(label, open ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+                if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(m.content.c_str());
+                WrappedText(m.content);
+                ImGui::TreePop();
+            }
+        }
+        if (ImGui::TreeNodeEx("Model reply (raw)", ImGuiTreeNodeFlags_DefaultOpen)) {
+            WrappedText(r.reply.empty() ? std::string("(nothing yet)") : r.reply);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+    ImGui::End();
 }

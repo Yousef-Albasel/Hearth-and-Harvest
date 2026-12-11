@@ -290,7 +290,32 @@ void Dialogue::SubmitReply(Scene& scene, float temperature) {
     r.stop = {"Traveller:", "\nTraveller", "\n\n"};
     r.jsonSchema = kReplySchema;
     reply.clear();
-    request = llm.Submit(std::move(r));
+    request = SubmitLogged(scene, npcId, retried ? "talk (retry)" : "talk", std::move(r));
+}
+
+int Dialogue::SubmitLogged(Scene& scene, const std::string& id, const std::string& kind, LlmRequest r) {
+    // One request per villager at a time: one still open was cancelled (a retry, or the talk ended).
+    for (auto& old : promptLog)
+        if (old.npcId == id && (old.status == "waiting" || old.status == "streaming")) old.status = "cancelled";
+    PromptRecord record;
+    record.npcId = id; record.kind = kind; record.when = scene.clock.Label();
+    record.messages = r.messages; record.slot = r.slot; record.maxTokens = r.maxTokens < 0 ? llm.Config().maxTokens : r.maxTokens;
+    record.temperature = r.temperature < 0 ? llm.Config().temperature : r.temperature;
+    record.stop = r.stop; record.jsonSchema = !r.jsonSchema.empty();
+    record.request = llm.Submit(std::move(r));
+    promptLog.push_back(std::move(record));
+    if (promptLog.size() > kPromptLogSize) promptLog.erase(promptLog.begin(), promptLog.end() - kPromptLogSize);
+    return promptLog.back().request;
+}
+
+void Dialogue::LogEvent(const LlmEvent& e) {
+    for (auto it = promptLog.rbegin(); it != promptLog.rend(); ++it) {
+        if (it->request != e.request) continue;
+        if (e.kind == LlmEvent::Token) { it->reply += e.text; it->status = "streaming"; }
+        else if (e.kind == LlmEvent::Error) it->status = "error: " + e.text;
+        else it->status = e.truncated ? "cut off at max tokens" : "done";
+        return;
+    }
 }
 
 void Dialogue::PollEmbedder(Scene& scene) {
@@ -349,6 +374,7 @@ void Dialogue::Update(Scene& scene) {
         }
     }
     for (const auto& e : llm.Poll()) {
+        LogEvent(e);
         if (warmups.count(e.request)) { if (e.kind != LlmEvent::Token) warmups.erase(e.request); continue; }
         if (chatting && e.request == chat.request) { OnChatEvent(scene, e); continue; }
         if (e.request != request) continue; // a cancelled or finished conversation

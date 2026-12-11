@@ -61,12 +61,15 @@ bool LookFor(const Tile& tile, const std::string& crop, CropLook& look) {
     return true;
 }
 
-// One scale for every stage of a crop: the ripe model fits its height, and no wider than MaxRipeWidth.
+// The pack's models stand on y = 0 with roots below it (a carrot's root reaches -0.6), so plants
+// are placed with y = 0 on the soil and the roots stay buried; only the part above ground counts
+// for height. One scale for every stage of a crop: the ripe model's top fits the kind's height,
+// and it is no wider than MaxRipeWidth.
 float CropScale(PropModels& models, const CropLook& look) {
     const auto* ripe = models.Get(look.ripe);
     if (!ripe) return models.ScaleToFit(look.model, 0, look.height * .5f);
     const auto size = ripe->GetModelMax() - ripe->GetModelMin();
-    float scale = models.ScaleToFit(look.ripe, 0, look.height);
+    float scale = look.height / std::max(ripe->GetModelMax().y, 1e-3f);
     const float width = std::max(size.x, size.z);
     if (width > 1e-6f) scale = std::min(scale, MaxRipeWidth / width);
     return scale;
@@ -101,9 +104,9 @@ std::vector<PropModels::Batch> BuildCropBatches(const Farm& farm, PropModels& mo
             batch.model = model;
             batch.sway = look.sway;
             batch.tint = look.tint;
-            const auto lo = model->GetModelMin(), hi = model->GetModelMax();
-            batch.minY = lo.y;
-            batch.invHeight = 1.0f / std::max(hi.y - lo.y, 1e-4f);
+            // Sway from the soil line up; buried roots hold still.
+            batch.minY = 0;
+            batch.invHeight = 1.0f / std::max(model->GetModelMax().y, 1e-4f);
             it = index.emplace(key, batches.size()).first;
             batches.push_back(std::move(batch));
         }
@@ -119,7 +122,13 @@ std::vector<PropModels::Batch> BuildCropBatches(const Farm& farm, PropModels& mo
             const glm::vec3 axis{std::cos(side), 0, std::sin(side)};
             const glm::mat4 lean = glm::translate(glm::mat4(1), plant.position) *
                 glm::rotate(glm::mat4(1), look.lean * (.4f + .6f * r1), axis) * glm::translate(glm::mat4(1), -plant.position);
-            batches[it->second].transforms.push_back(lean * models.Transform(plant));
+            // Like PropModels::Transform, centered in x and z, but with the model's y = 0 (the pack's
+            // ground) on the soil instead of its lowest point.
+            const auto lo = model->GetModelMin(), hi = model->GetModelMax();
+            const glm::mat4 placed = glm::translate(glm::mat4(1), plant.position) *
+                glm::rotate(glm::mat4(1), plant.yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(plant.scale)) *
+                glm::translate(glm::mat4(1), glm::vec3(-(lo.x + hi.x) * .5f, 0, -(lo.z + hi.z) * .5f));
+            batches[it->second].transforms.push_back(lean * placed);
         }
     }
     return batches;

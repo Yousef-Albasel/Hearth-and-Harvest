@@ -181,7 +181,8 @@ ReadResult WorldSerializer::Decode(std::string_view text) {
         for(const auto& tj:tiles) {
             Tile tile(Type(tj.at("type")));
             tile.traversalCost=version==1 ? 1.f : tj.at("traversalCost").get<float>();
-            if(tj.contains("color")) tile.color=Vec(tj.at("color"));
+            // Farm soil always takes its type's color (older saves kept a grass-like green for ripe tiles).
+            if(tj.contains("color") && !tile.IsFarm()) tile.color=Vec(tj.at("color"));
             tile.visible=tj.value("visible",tile.visible); tile.grassDensity=tj.value("grassDensity",tile.grassDensity);
             if(tj.contains("crop")) {
                 const auto& cj=tj.at("crop"); auto& c=tile.crop;

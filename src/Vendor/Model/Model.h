@@ -88,6 +88,7 @@ private:
         unsigned indexCount = 0;
         glm::vec3 diffuseColor{0.8f};
         bool hasTexCoords = false;
+        bool woody = false; // bark, wood or trunk material: stays still when the model sways in the wind
         std::shared_ptr<Texture> texture;
     };
     std::vector<Mesh> m_meshes;

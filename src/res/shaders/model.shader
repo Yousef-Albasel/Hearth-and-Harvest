@@ -23,10 +23,11 @@ uniform float sway;          // 0 = rigid (buildings, villagers); ~1 = a tree in
 uniform float swayMinY;      // model-space base of the model
 uniform float swayInvHeight; // 1 / model-space height
 uniform float windTime;
+uniform float swayRigid;     // 1 for a mesh that holds still in the wind (a tree's trunk and branches)
 // Same wind direction and gust rhythm as the grass. Bends grow with height (none at the base);
 // each tree's own position offsets the phase, and leaves add a small fast flutter.
 vec3 WindSway(vec3 localPos, vec3 worldPos) {
-    if (sway <= 0.0) return vec3(0.0);
+    if (sway <= 0.0 || swayRigid > 0.5) return vec3(0.0); // only the leaves move, the trunk stays put
     float h = clamp((localPos.y - swayMinY) * swayInvHeight, 0.0, 1.0);
     vec2 dir = normalize(vec2(0.8, 0.6));
     float along = dot(model[3].xz, dir);

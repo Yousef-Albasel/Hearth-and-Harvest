@@ -7,6 +7,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <filesystem>
 
@@ -175,8 +176,18 @@ bool Model::LoadModel(const std::string& filepath, bool staticAsset) {
 
         // Get diffuse color from material
         glm::vec3 diffuseColor(0.8f);
+        bool woody = false;
         if (mesh->mMaterialIndex < scene->mNumMaterials) {
             aiMaterial* mat = scene->mMaterials[mesh->mMaterialIndex];
+            // Trunks by material name: "Bark_NormalTree", "Wood", "Tree_Wood", and the birch's
+            // white and black bark. Leaves and everything else sway.
+            aiString materialName;
+            if (mat->Get(AI_MATKEY_NAME, materialName) == AI_SUCCESS) {
+                std::string name = materialName.C_Str();
+                for (auto& c : name) c = char(std::tolower((unsigned char)c));
+                woody = name.find("bark") != std::string::npos || name.find("wood") != std::string::npos ||
+                    name.find("trunk") != std::string::npos || name == "white" || name == "black";
+            }
             aiColor4D color;
             if (aiGetMaterialColor(mat, AI_MATKEY_COLOR_DIFFUSE, &color) == AI_SUCCESS) {
                 diffuseColor = glm::vec3(color.r, color.g, color.b);
@@ -187,6 +198,7 @@ bool Model::LoadModel(const std::string& filepath, bool staticAsset) {
         Mesh loadedMesh;
         loadedMesh.indexCount = (unsigned int)indices.size();
         loadedMesh.diffuseColor = diffuseColor;
+        loadedMesh.woody = woody;
         loadedMesh.hasTexCoords = hasUV;
         if (mesh->mMaterialIndex < materialTextures.size()) loadedMesh.texture = materialTextures[mesh->mMaterialIndex];
 
@@ -302,7 +314,9 @@ void Model::RenderMany(Shader& shader, const std::vector<glm::mat4>& worldTransf
     shader.SetUniform1i("useBones", 0);
     shader.SetUniform1i("textureSampler", 0);
     const int modelLocation = glGetUniformLocation(shader.GetID(), "model");
+    const int rigidLocation = glGetUniformLocation(shader.GetID(), "swayRigid");
     for (auto& mesh : m_meshes) {
+        if (rigidLocation >= 0) glUniform1f(rigidLocation, mesh.woody ? 1.0f : 0.0f);
         const auto& texture = m_texture ? m_texture : mesh.texture;
         const bool textured = texture && texture->IsLoaded() && mesh.hasTexCoords;
         shader.SetUniform1i("hasTexture", textured ? 1 : 0);
@@ -314,6 +328,7 @@ void Model::RenderMany(Shader& shader, const std::vector<glm::mat4>& worldTransf
             glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
         }
     }
+    if (rigidLocation >= 0) glUniform1f(rigidLocation, 0.0f);
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
 }

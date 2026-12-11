@@ -109,7 +109,9 @@ glm::vec2 Scene::PropFootprint(const std::string& model, float scale) {
     const auto entry=std::find_if(propCatalog.begin(),propCatalog.end(),[&](const auto& e) { return e.model==model; });
     if(entry==propCatalog.end() || entry->blocks.empty()) return glm::vec2(0);
     if(entry->blocks=="trunk") return glm::vec2(.35f); // only the trunk's own tile
-    if(entry->blocks=="circle") return glm::vec2(0);   // small round decor: collides but never blocks a tile
+    // Benches, rocks, barrels, bushes: the tiles they stand on are baked unwalkable too, so paths never
+    // aim through them (a seat on a bench is still reached: FindPath stops beside it, then steps on).
+    if(entry->blocks=="circle") return glm::max(propModels.HalfExtents(model,scale)*.8f,glm::vec2(.05f));
     return propModels.HalfExtents(model,scale)*.9f;     // slightly inside the walls so gates stay open
 }
 bool Scene::UpdateLabel(const std::string& id, const std::string& name, glm::vec3 center) {
@@ -252,7 +254,7 @@ void Scene::Init() {
     auto& terrain=farm.GetTerrain();
     const int n=terrain.GetNumTiles();
     for(int z=0;z<n;++z) for(int x=0;x<n;++x) occupied+=terrain.GetTile(x,z)->occupied;
-    Log("Navigation: " + std::to_string(occupied) + " tiles blocked by buildings, fences and trees.");
+    Log("Navigation: " + std::to_string(occupied) + " tiles blocked by buildings, fences, trees and other props.");
     for(const auto& npc:npcs) {
         const auto reach=farm.ReachableFrom(npc->GetPosition());
         const auto& p=npc->GetTraits().farm;
@@ -373,7 +375,7 @@ static void SeparateWalkersPass(Scene& scene, bool includePlayer) {
             const auto solved=scene.Colliders().Resolve(p,Scene::playerRadius);
             scene.player.SetPosition({solved.x,pp.y,solved.y});
             // Seated villagers stay on their bench (benches are solid to walkers).
-            const auto npcSolved=walkers[i]->IsSeated() ? n : scene.Colliders().Resolve(n,Scene::npcRadius);
+            const auto npcSolved=walkers[i]->IsSeated() || walkers[i]->ApproachingSeat() ? n : scene.Colliders().Resolve(n,Scene::npcRadius);
             walkers[i]->SetTransform({npcSolved.x,pn.y,npcSolved.y},walkers[i]->GetRotation(),walkers[i]->GetScale());
         }
     }
@@ -518,7 +520,8 @@ void Scene::Update(float dt, bool updatePlayer) {
         const glm::vec2 intended{moved.x-previousPosition.x,moved.z-previousPosition.z};
         if(intended!=glm::vec2(0) && !npc.IsHidden()) {
             // Slide along anything solid; an NPC that keeps pushing without getting anywhere gives up.
-            const auto solved=Colliders().Resolve({moved.x,moved.z},npcRadius*npc.GetScale());
+            // The last steps onto a bench seat go through the bench's own collider.
+            const auto solved=npc.ApproachingSeat() ? glm::vec2(moved.x,moved.z) : Colliders().Resolve({moved.x,moved.z},npcRadius*npc.GetScale());
             moved.x=solved.x; moved.z=solved.y;
             npc.SetTransform(moved,npc.GetRotation(),npc.GetScale());
             const glm::vec2 actual{moved.x-previousPosition.x,moved.z-previousPosition.z};

@@ -1,6 +1,7 @@
 #include "ScenePersistence.h"
 #include "WorldSerializer.h"
 #include "scene/Scene.h"
+#include <algorithm>
 #include <stdexcept>
 
 namespace world {
@@ -68,6 +69,10 @@ Result ScenePersistence::Restore(Scene& scene, const WorldSnapshot& s) {
         scene.worldId.swap(worldId); scene.playerId.swap(playerId);
         scene.labels.swap(labels);
         scene.props.swap(props);
+        // Footprints follow the current catalog rules (older saves didn't block benches, rocks or bushes).
+        for(auto& prop:scene.props)
+            if(std::any_of(scene.propCatalog.begin(),scene.propCatalog.end(),[&](const auto& e) { return e.model==prop.model; }))
+                prop.footprint=scene.PropFootprint(prop.model,prop.scale);
         scene.farm.SetOccupancy(scene.props); scene.collidersDirty=true; ++scene.propsRevision;
         scene.spots=s.spots;        // the editor's spots; nobody holds one since jobs aren't saved
         scene.RebuildPropSpots();   // plus the ones next to props

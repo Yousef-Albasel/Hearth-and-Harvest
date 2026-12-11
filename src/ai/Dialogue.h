@@ -54,6 +54,22 @@ public:
     double lastUpdateMs = 0;            // main-thread time the last Update took (village-shot perf)
     bool LlmBusy() const { return Replying() || chatting || !warmups.empty(); } // the model is generating something
 
+    // Debug (F8 in a conversation): every request sent to a villager's model, exactly as sent, and the
+    // raw text that came back. Newest last; the oldest are dropped past kPromptLogSize.
+    struct PromptRecord {
+        std::string npcId, kind;        // kind: "talk", "talk (retry)", "neighbour chat"
+        std::string when;               // game clock when it was sent ("Day 4, 12:35")
+        std::vector<ChatMessage> messages;
+        int request = 0, slot = -1, maxTokens = -1;
+        float temperature = -1;         // <0: config default
+        std::vector<std::string> stop;
+        bool jsonSchema = false;
+        std::string reply;              // raw model output so far
+        std::string status = "waiting"; // waiting, streaming, done, cut off at max tokens, error: ...
+    };
+    static constexpr size_t kPromptLogSize = 80;
+    const std::vector<PromptRecord>& PromptLog() const { return promptLog; }
+
     // The pieces of the prompt, public so the editor and tests can show them.
     std::string SystemPrompt(const Scene& scene, const NPC& npc) const;
     std::string WorldFacts(const Scene& scene, const NPC& npc) const;
@@ -94,6 +110,8 @@ private:
     void Ask(Scene& scene, const std::vector<float>* queryEmbedding); // builds the prompt for pendingPlayerText and submits it
     void PollEmbedder(Scene& scene);
     void SubmitReply(Scene& scene, float temperature); // sends history; temperature < 0: config default
+    int SubmitLogged(Scene& scene, const std::string& npcId, const std::string& kind, LlmRequest r); // llm.Submit + PromptLog
+    void LogEvent(const LlmEvent& e);   // a reply's tokens and end into PromptLog
     void SaveHour(Scene& scene);
     int SlotOf(const Scene& scene, const std::string& id) const;
     void Remember(Memory m);            // saves a memory, with its sentence vector when the embedder is up
@@ -159,6 +177,7 @@ private:
     std::map<std::string, float> relationship; // -1..1 toward the player, per villager
     long long lastSavedHour = -1;
     std::string lastTiming;
+    std::vector<PromptRecord> promptLog;
     int replyFrames = 0;                // game frames while the reply streamed (fps check)
     double replyStarted = 0, lastFrame = 0, worstFrame = 0;
 };

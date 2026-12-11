@@ -251,7 +251,7 @@ void Dialogue::SubmitChatTurn(Scene& scene) {
     r.jsonSchema = kReplySchema;
     r.stop = {"\n\n"};
     chat.raw.clear();
-    chat.request = llm.Submit(std::move(r));
+    chat.request = SubmitLogged(scene, speakerId, "neighbour chat", std::move(r));
 }
 
 void Dialogue::OnChatEvent(Scene& scene, const LlmEvent& e) {

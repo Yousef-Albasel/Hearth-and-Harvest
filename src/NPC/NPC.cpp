@@ -343,6 +343,15 @@ std::string NPC::CurrentJobText() const {
 
 void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
     if (activityHours > 0) {
+        // Keep facing what the activity is about (the water when fishing, the block when chopping):
+        // a chat or a nudge from a passer-by may have turned the villager away mid-activity.
+        const glm::vec3 look = activity.lookAt - worldPosition;
+        if (!hidden && sitAmount == 0 && activity.lookAt != glm::vec3(0) && look.x * look.x + look.z * look.z > 1e-4f) {
+            float turn = std::atan2(look.x, look.z) - worldRotation;
+            while (turn > glm::pi<float>()) turn -= 2.0f * glm::pi<float>();
+            while (turn < -glm::pi<float>()) turn += 2.0f * glm::pi<float>();
+            worldRotation += turn * (1.0f - std::exp(-6.0f * dt));
+        }
         activityHours -= gameHours;
         if (activityHours <= 0) {
             activityHours = 0;

@@ -164,6 +164,15 @@ class NPC{
         std::string CurrentJobText() const;
         bool IsHidden() const { return hidden; }
         bool IsSeated() const { return sitAmount > 0 || (activityHours > 0 && clipSeated); }
+        // Walking the last stretch to a seat: seats sit inside their bench's collider, so the scene
+        // lets the villager step through it instead of sliding around it forever.
+        bool ApproachingSeat() const {
+            if (jobs.empty() || activityHours > 0) return false;
+            const Job& job = jobs.front();
+            if (!(job.seated || job.type == JobType::VisitTavern) || job.spot == glm::vec3(0)) return false;
+            const float dx = job.spot.x - worldPosition.x, dz = job.spot.z - worldPosition.z;
+            return dx * dx + dz * dz < 1.6f * 1.6f;
+        }
         int GetStoredCrops() const { return storedCrops; }
         void SetStoredCrops(int crops) { storedCrops = std::max(0, crops); }
         // True while the NPC is at, or on its way to, a job of this type (tavern seat reservations).

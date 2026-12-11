@@ -83,7 +83,9 @@ struct Tile
             break;
             
         case TileType::Grown:
-            color = glm::vec3(0.45f, 0.55f, 0.15f);
+            // Still soil: the ripe plants show the harvest. (A green value of 0.4 or more makes the
+            // terrain shader draw the tile as grass, the yellow-green patch under ripe fields.)
+            color = glm::vec3(0.30f, 0.21f, 0.09f);
             grassDensity = 0.0f;
             break;
             

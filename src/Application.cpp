@@ -50,7 +50,7 @@ int main() {
             editor.Draw(scene, renderer);
             auto& state = editor.State();
             const bool paused = !state.enabled && hud.MenuOpen(); // Esc menu: the world waits
-            state.gamePaused = paused;
+            state.gamePaused = paused || (!state.enabled && hud.PromptDebugOpen()); // frees the mouse
             editor.ProcessInput(window.GetWindow(), dt);
             playerInput.Update(window.GetWindow(), scene, gameCamera, dt,
                 !state.enabled && !paused && glfwGetWindowAttrib(window.GetWindow(), GLFW_FOCUSED));

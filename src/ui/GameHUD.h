@@ -51,6 +51,9 @@ public:
     struct MenuView { std::string note; bool hasSave = false; }; // note: "Game saved (Day 3, 08:15)"
     MenuAction PauseMenu(const MenuView& view, const ui::InputFrame& input);
     bool MenuOpen() const { return menuOpen; }
+    // F8 in a conversation: an ImGui window with the exact prompts sent to the villager's model
+    // (system prompt, memories, world facts, history) and its raw replies. The mouse is free while open.
+    bool PromptDebugOpen() const { return promptDebug; }
 
 private:
     GLFWwindow* window = nullptr;
@@ -58,6 +61,8 @@ private:
     double now = 0;
     bool chatWasOpen = false;
     bool menuOpen = false;
+    bool promptDebug = false;
+    std::string promptDebugNpc;     // whose prompts the window shows ("" = whoever the player talks to)
     int menuChoice = 0;             // highlighted row
     bool mouseWasDown = false;
     glm::vec2 lastMouse{-1};
@@ -73,6 +78,7 @@ private:
     const std::vector<std::string>& Wrapped(ui::FontId font, const std::string& text, float width);
     float KeyCap(glm::vec2 pos, const std::string& key, float alpha, ui::FontId font = ui::FontId::Small, float height = 0);
     void DrawChat(Scene& scene, const ui::InputFrame& input);
+    void DrawPromptDebug(Scene& scene);
     void DrawBubbles(Scene& scene, const glm::mat4& viewProjection);
     void DrawBubble(glm::vec2 anchor, const std::string& name, const std::vector<std::string>& lines,
                     size_t reveal, float alpha, float rise, bool thinking);

@@ -65,7 +65,7 @@ void DrawMapInspector(EditorContext& c) {
         }
         ImGui::DragFloat("Cost",&s.brushCost,.05f,.1f,1000,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         if(ImGui::Button("Stop painting")) s.tileBrush=TileBrush::Off;
-        ImGui::TextWrapped("Click / drag tiles in Scene View. Blocked removes soil/crops and prevents walking. Unblock restores grass. Cost 1 is grass; village paths are 0.5 and farm soil counts 1.5x, so NPCs prefer paths. Buildings, fences and tree trunks block their tiles automatically.");
+        ImGui::TextWrapped("Click / drag tiles in Scene View. Blocked removes soil/crops and prevents walking. Unblock restores grass. Cost 1 is grass; village paths are 0.5 and farm soil counts 1.5x, so NPCs prefer paths. Buildings, fences, tree trunks, benches, rocks, barrels and bushes block their tiles automatically.");
         ImGui::TextWrapped("Save labels and tile settings with Scene > Save World.");
     }
 }
