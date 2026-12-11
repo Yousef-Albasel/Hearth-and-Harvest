@@ -548,8 +548,9 @@ void Scene::Update(float dt, bool updatePlayer) {
 }
 float Scene::NightLights() const {
     const float h=clock.HourOfDay();
-    const auto ramp=[](float a,float b,float x) { const float t=std::clamp((x-a)/(b-a),0.0f,1.0f); return t*t*(3-2*t); };
-    return h>=12 ? ramp(18.0f,19.0f,h) : 1.0f-ramp(5.75f,6.5f,h);
+    // Smootherstep: starts and ends with no visible jump, so the lights warm up and die down gently.
+    const auto ramp=[](float a,float b,float x) { const float t=std::clamp((x-a)/(b-a),0.0f,1.0f); return t*t*t*(t*(t*6-15)+10); };
+    return h>=12 ? ramp(17.75f,19.25f,h) : 1.0f-ramp(5.5f,6.75f,h);
 }
 void Scene::StopNPCs() {
     for (auto& npc : npcs) npc->ClearJobs();

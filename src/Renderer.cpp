@@ -2,6 +2,8 @@
 #include "scene/Scene.h"
 #include "render/Lighting.h"
 #include "environment/CropVisuals.h"
+#include <GL/glew.h>
+#include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
@@ -39,20 +41,46 @@ void Renderer::PickLanterns(const Scene& scene, glm::vec3 cameraPos) {
     const float night = scene.graphics.lanterns ? scene.NightLights() : 0.0f;
     lighting.glow = night * scene.graphics.lanternIntensity;
     lighting.pointLightCount = 0;
-    if (lighting.glow <= .001f) return;
-    std::vector<std::pair<float, const Lantern*>> near;
-    for (const auto& l : lanterns) {
-        const glm::vec3 d = l.position - cameraPos;
-        const float reach = 140.0f + l.radius;
-        if (glm::dot(d, d) < reach * reach) near.push_back({glm::dot(d, d), &l});
+    const double now = glfwGetTime();
+    const float dt = lanternClock < 0 ? 0.0f : float(std::clamp(now - lanternClock, 0.0, .25));
+    lanternClock = now;
+    lanternFade.resize(lanterns.size(), 0.0f);
+    if (lighting.glow <= .001f) { std::fill(lanternFade.begin(), lanternFade.end(), 0.0f); return; }
+    // The nearest lanterns are lit. A lantern joining or leaving that set (the player walking about)
+    // fades over about half a second instead of popping, and light thins out toward the far edge.
+    // Two shader slots stay free for lanterns still fading out.
+    constexpr size_t slots = render::Lighting::MaxPointLights, targets = slots - 2;
+    std::vector<std::pair<float, size_t>> near;
+    for (size_t i = 0; i < lanterns.size(); ++i) {
+        const glm::vec3 d = lanterns[i].position - cameraPos;
+        const float reach = 140.0f + lanterns[i].radius;
+        if (glm::dot(d, d) < reach * reach) near.push_back({glm::dot(d, d), i});
     }
-    const size_t count = std::min<size_t>(near.size(), render::Lighting::MaxPointLights);
-    std::partial_sort(near.begin(), near.begin() + count, near.end(),
-        [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (size_t i = 0; i < count; ++i) {
-        const auto& l = *near[i].second;
-        lighting.pointLightPos[i] = glm::vec4(l.position, l.radius);
-        lighting.pointLightColor[i] = glm::vec4(l.color * lighting.glow, 0);
+    std::sort(near.begin(), near.end());
+    std::vector<char> wanted(lanterns.size(), 0);
+    for (size_t k = 0; k < near.size() && k < targets; ++k) wanted[near[k].second] = 1;
+    const float step = 1.0f - std::exp(-dt * 5.0f);
+    for (size_t i = 0; i < lanterns.size(); ++i) {
+        lanternFade[i] += (float(wanted[i]) - lanternFade[i]) * step;
+        if (!wanted[i] && lanternFade[i] < .01f) lanternFade[i] = 0;
+    }
+    // Lit ones first (nearest first), then the brightest of those fading out.
+    std::vector<size_t> order;
+    for (size_t k = 0; k < near.size() && k < targets; ++k) order.push_back(near[k].second);
+    std::vector<size_t> fading;
+    for (size_t i = 0; i < lanterns.size(); ++i) if (!wanted[i] && lanternFade[i] > 0) fading.push_back(i);
+    std::sort(fading.begin(), fading.end(), [&](size_t a, size_t b) { return lanternFade[a] > lanternFade[b]; });
+    for (size_t i : fading) { if (order.size() >= slots) { lanternFade[i] = 0; continue; } order.push_back(i); }
+    size_t count = 0;
+    for (size_t i : order) {
+        const auto& l = lanterns[i];
+        const float distance = glm::length(l.position - cameraPos), reach = 140.0f + l.radius;
+        const float edge = std::clamp((reach - distance) / (reach * .25f), 0.0f, 1.0f); // last quarter of the reach
+        const float weight = lanternFade[i] * edge * edge * (3 - 2 * edge);
+        if (weight <= .001f) continue;
+        lighting.pointLightPos[count] = glm::vec4(l.position, l.radius);
+        lighting.pointLightColor[count] = glm::vec4(l.color * lighting.glow * weight, 0);
+        ++count;
     }
     lighting.pointLightCount = int(count);
 }

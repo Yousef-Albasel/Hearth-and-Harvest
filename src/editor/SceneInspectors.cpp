@@ -164,7 +164,7 @@ void RegisterSceneInspectors(std::vector<EditorObject>& objects) {
             auto& g = c.scene.graphics;
             ImGui::Checkbox("Lanterns light up at night", &g.lanterns);
             ImGui::SliderFloat("Lantern intensity", &g.lanternIntensity, 0, 3, "%.2f");
-            ImGui::Text("Night: %.0f%% (on 18:00-19:00, off 05:45-06:30)", c.scene.NightLights() * 100);
+            ImGui::Text("Night: %.0f%% (fades on 17:45-19:15, off 05:30-06:45)", c.scene.NightLights() * 100);
             ImGui::TextDisabled("Lights come from models with \"light\" in village.json; the 16 nearest are used.");
         }
         ImGui::TextWrapped("Select a child to inspect it. Scene > Save World preserves world changes.");

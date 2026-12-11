@@ -28,6 +28,8 @@ private:
     // Every lantern in the world (rebuilt with the prop batches); the nearest are lit each night frame.
     struct Lantern { glm::vec3 position, color; float radius; };
     std::vector<Lantern> lanterns;
+    std::vector<float> lanternFade; // per lantern, 0..1: eases in and out as it joins or leaves the lit set
+    double lanternClock = -1;       // glfwGetTime of the last PickLanterns
     void CollectLanterns(const Scene& scene);
     void PickLanterns(const Scene& scene, glm::vec3 cameraPos);
     bool batchesBuilt = false;
