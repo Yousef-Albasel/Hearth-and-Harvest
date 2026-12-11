@@ -25,7 +25,7 @@
     "SellCrops":   ["Idle2", "Idle"],
     "BuySeeds":    ["Idle2", "Idle"],
     "VisitTavern": ["Drinking", "Sitting Idle"],
-    "Eat":         ["Eating", "Sitting Idle"],
+    "Eat":         ["Idle2", "Idle"],
     "Chat":        ["Idle2", "Idle"],
     "Serve":       ["Idle2", "Idle"],
     "Rest":        ["Idle2", "Idle"],
@@ -40,7 +40,7 @@
     "run":         ["Unarmed Run Forward", "Running"]
   },
   "jobProps": {
-    "Water": "bucket", "Till": "hoe", "Clear": "hoe", "Harvest": "crops", "Store": "crate", "FetchCrops": "crate", "SellCrops": "crate"
+    "Water": "bucket", "Till": "hoe", "Clear": "hoe", "Harvest": "crops", "Store": "crate", "FetchCrops": "crate", "SellCrops": "crate", "Eat": "bread"
   },
   "props": {
     "hoe":    { "model": "props/kenney_survival/tool-hoe.glb", "grip": "shaft", "length": 1.3, "gripAt": 0.35, "head": "forward" },
@@ -49,6 +49,7 @@
     "rod":    { "model": "props/made/fishing_rod.glb", "grip": "shaft", "length": 2.2, "gripAt": 0.08, "head": "forward-up", "butt": [0, 0, 0], "tip": [0, 0, -1.8] },
     "mug":    { "model": "props/kenney_food/mug.glb", "grip": "upright", "length": 0.16 },
     "crops":  { "model": "props/kenney_food/corn.glb", "grip": "hang", "length": 0.35 },
+    "bread":  { "model": "props/kenney_food/bread.glb", "grip": "upright", "length": 0.2 },
     "_crates": "A crate of the harvest, held in both arms (grip carry) while walking and set on the ground when standing. crate_<crop> per crop type, crate for any.",
     "crate":         { "model": "props/made/crate_mixed.glb",   "grip": "carry", "length": 0.6 },
     "crate_wheat":   { "model": "props/made/crate_wheat.glb",   "grip": "carry", "length": 0.6 },

@@ -21,7 +21,26 @@ def place(scene, src, size, at, yaw=0, lay=False, axis='y'):
     for name, g in m.geometry.items():
         for node in m.graph.geometry_nodes.get(name, [name]):
             T, _ = m.graph[node]
-            scene.add_geometry(g.copy(), transform=cat(M, T))
+            for part in flat_parts(g):
+                scene.add_geometry(part, transform=cat(M, T))
+def flat_parts(g):
+    """Textured parts (Kenney's shared color palette) become one mesh per flat color, no texture:
+    a texture embedded in the crate rendered as rainbow stripes in the game."""
+    vis = g.visual
+    image = getattr(getattr(vis, 'material', None), 'baseColorTexture', None) if vis.kind == 'texture' else None
+    if image is None or vis.uv is None or len(vis.uv) != len(g.vertices):
+        return [g.copy()]
+    uv = vis.uv[g.faces].mean(axis=1)
+    colors = trimesh.visual.color.uv_to_color(uv, image)
+    keys = [tuple(int(c) for c in col[:3]) for col in colors]
+    parts = []
+    for key in sorted(set(keys)):
+        faces = [i for i, k in enumerate(keys) if k == key]
+        part = g.submesh([faces], append=True)
+        part.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(
+            baseColorFactor=[*key, 255], metallicFactor=0, roughnessFactor=1))
+        parts.append(part)
+    return parts
 WOOD = trimesh.visual.material.PBRMaterial(baseColorFactor=[150, 104, 62, 255], metallicFactor=0, roughnessFactor=1)
 DARK = trimesh.visual.material.PBRMaterial(baseColorFactor=[110, 74, 42, 255], metallicFactor=0, roughnessFactor=1)
 W, D, H = .5, .36, .24   # an open slatted harvest crate, wider than deep (carried across the chest)

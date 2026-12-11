@@ -364,13 +364,15 @@ static void SeparateWalkersPass(Scene& scene, bool includePlayer) {
             auto a=flat(walkers[i]->GetPosition()), b=flat(walkers[j]->GetPosition());
             SeparateWalkers(a,Scene::npcRadius,b,Scene::npcRadius);
             auto pa=walkers[i]->GetPosition(), pb=walkers[j]->GetPosition();
-            walkers[i]->SetTransform({a.x,pa.y,a.y},walkers[i]->GetRotation(),walkers[i]->GetScale());
-            walkers[j]->SetTransform({b.x,pb.y,b.y},walkers[j]->GetRotation(),walkers[j]->GetScale());
+            // A seated villager stays on its seat; whoever bumps into it does the moving.
+            if(!walkers[i]->IsSeated()) walkers[i]->SetTransform({a.x,pa.y,a.y},walkers[i]->GetRotation(),walkers[i]->GetScale());
+            if(!walkers[j]->IsSeated()) walkers[j]->SetTransform({b.x,pb.y,b.y},walkers[j]->GetRotation(),walkers[j]->GetScale());
         }
         if(includePlayer) {
             auto p=flat(scene.player.GetPosition()), n=flat(walkers[i]->GetPosition());
             auto pn=walkers[i]->GetPosition();
             SeparateWalkers(p,Scene::playerRadius,n,Scene::npcRadius,.8f);
+            if(walkers[i]->IsSeated()) n=flat(walkers[i]->GetPosition()); // the player is pushed instead
             const auto pp=scene.player.GetPosition();
             const auto solved=scene.Colliders().Resolve(p,Scene::playerRadius);
             scene.player.SetPosition({solved.x,pp.y,solved.y});
