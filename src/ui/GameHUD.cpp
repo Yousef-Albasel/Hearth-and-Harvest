@@ -1,6 +1,7 @@
 #include "GameHUD.h"
 #include "ui/HudArt.h"
 #include <cstdlib>
+#include <cstdio>
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -232,6 +233,90 @@ void GameHUD::Trade(const TradeView& view) {
     painter.Text(FontId::Small, {kx, y + 2 * s}, takeText, Muted); kx += painter.TextWidth(FontId::Small, takeText);
     kx += KeyCap({kx, y}, "E", .9f) + 8 * s;
     painter.Text(FontId::Small, {kx, y + 2 * s}, closeText, Muted);
+}
+
+// Bottom right: the tile the player looks at. A walnut card with the crop's name, whose field it is,
+// then bars for growth and water and a warning when it is drying out.
+void GameHUD::TilePanel(const TileView& view) {
+    const auto& bold = painter.GetFont(FontId::Bold);
+    const auto& body = painter.GetFont(FontId::Body);
+    const auto& small = painter.GetFont(FontId::Small);
+    const float pad = 16 * s, barH = std::round(7 * s), w = std::round(290 * s);
+    float h = pad + bold.lineHeight + 2 * s + small.lineHeight + 12 * s;
+    const bool growth = view.growth >= 0, water = view.water >= 0;
+    if (!view.state.empty()) h += body.lineHeight + 6 * s;
+    if (growth) h += small.lineHeight + barH + 12 * s;
+    if (water) h += small.lineHeight + barH + 12 * s;
+    if (!view.warning.empty()) h += small.lineHeight + 6 * s;
+    h = std::round(h + pad * .6f);
+    const glm::vec2 max{painter.Width() - 20 * s, painter.Height() - 40 * s}, min = max - glm::vec2(w, h);
+    art::Frame(painter, min, max, 12 * s, s);
+    float y = min.y + pad * .8f;
+    const float x = min.x + pad;
+    painter.Text(FontId::Bold, {x, y}, view.title, Rgb(244, 204, 132));
+    y += bold.lineHeight + 2 * s;
+    painter.Text(FontId::Small, {x, y}, view.owner, Muted);
+    y += small.lineHeight + 4 * s;
+    art::Divider(painter, min.x + pad * .7f, max.x - pad * .7f, y, s);
+    y += 8 * s;
+    if (!view.state.empty()) {
+        painter.Text(FontId::Body, {x, y}, view.state, Cream);
+        y += body.lineHeight + 6 * s;
+    }
+    const auto bar = [&](const std::string& label, float value, glm::vec4 fill, glm::vec4 fillLow) {
+        painter.Text(FontId::Small, {x, y}, label, Rgb(246, 234, 210, .8f));
+        y += small.lineHeight + 3 * s;
+        const glm::vec2 b0{x, y}, b1{max.x - pad, y + barH};
+        painter.Box(b0, b1, barH * .5f, Rgb(20, 12, 6, .75f));
+        const float v = std::clamp(value, 0.0f, 1.0f);
+        if (v > 0) painter.Box(b0, {b0.x + std::max(barH, (b1.x - b0.x) * v), b1.y}, barH * .5f, fill, fillLow);
+        y += barH + 9 * s;
+    };
+    if (growth) bar(view.growthText, view.growth, Rgb(168, 214, 98), Rgb(110, 160, 60));
+    if (water) bar(view.waterText, view.water, Rgb(120, 180, 240), Rgb(70, 120, 200));
+    if (!view.warning.empty()) painter.Text(FontId::Small, {x, y}, view.warning, Rgb(240, 150, 104));
+}
+
+// A thin brass outline round the targeted tile.
+void GameHUD::TileOutline(const glm::vec2 corners[4], float alpha) {
+    for (int i = 0; i < 4; ++i) {
+        const glm::vec2 a = corners[i], b = corners[(i + 1) % 4];
+        const glm::vec2 d = b - a;
+        const float length = glm::length(d);
+        if (length < 1) continue;
+        painter.RotatedBox((a + b) * .5f, {length * .5f, 1.2f * s}, 1.2f * s, std::atan2(d.y, d.x), Rgb(255, 226, 150, .85f * alpha));
+    }
+}
+
+// Asleep: the world dims to night blue, a card in the middle shows the racing clock and Space to wake.
+void GameHUD::SleepOverlay(const std::string& clock, float slept) {
+    painter.Box({0, 0}, {painter.Width(), painter.Height()}, 0, Rgb(8, 10, 24, .62f), Rgb(4, 5, 14, .78f));
+    const auto& title = painter.GetFont(FontId::Title);
+    const auto& body = painter.GetFont(FontId::Body);
+    const std::string heading = "Sleeping" + Dots(now);
+    char sleptText[64];
+    std::snprintf(sleptText, sizeof sleptText, "%.1f hours asleep", slept);
+    const float w = std::round(std::max(320 * s, painter.TextWidth(FontId::Body, clock) + 120 * s));
+    const float h = std::round(title.lineHeight + body.lineHeight * 2 + 90 * s);
+    const glm::vec2 min{std::round((painter.Width() - w) * .5f), std::round((painter.Height() - h) * .5f)}, max = min + glm::vec2(w, h);
+    art::Frame(painter, min, max, 18 * s, s);
+    const float cx = (min.x + max.x) * .5f;
+    float y = min.y + 20 * s;
+    const glm::vec2 moon{cx - painter.TextWidth(FontId::Title, "Sleeping...") * .5f - 24 * s, y + title.lineHeight * .5f};
+    art::Moon(painter, moon, title.lineHeight * .9f, art::Rgb(80, 52, 33));
+    painter.Text(FontId::Title, {cx - painter.TextWidth(FontId::Title, "Sleeping...") * .5f, y}, heading, Rgb(244, 204, 132));
+    y += title.lineHeight + 6 * s;
+    painter.Text(FontId::Body, {cx - painter.TextWidth(FontId::Body, clock) * .5f, y}, clock, Cream);
+    y += body.lineHeight + 2 * s;
+    painter.Text(FontId::Small, {cx - painter.TextWidth(FontId::Small, sleptText) * .5f, y}, sleptText, Muted);
+    y += body.lineHeight + 8 * s;
+    const std::string wake = "Wake up";
+    const auto& small = painter.GetFont(FontId::Small);
+    const float capW = std::round(small.lineHeight + 3 * s) * 2.6f;
+    const float rowW = capW + 8 * s + painter.TextWidth(FontId::Small, wake);
+    float kx = cx - rowW * .5f;
+    kx += KeyCap({kx, y}, "Space", .95f) + 8 * s;
+    painter.Text(FontId::Small, {kx, y + 2 * s}, wake, Rgb(246, 234, 210, .85f));
 }
 
 // The conversation: the exchange so far as speech pills (theirs left, yours right), the reply as it

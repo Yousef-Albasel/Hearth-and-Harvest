@@ -115,6 +115,8 @@ void Renderer::RenderShadows(Scene& scene, Camera& camera, glm::vec3 sun) {
     const glm::vec3 focus = camera.getCameraPos() + forward * radius * .6f;
     scene.propModels.Render(*depthShader, propBatches, focus, radius * 1.45f + 8.0f, false);
     scene.propModels.Render(*depthShader, cropBatches, focus, radius * 1.45f + 8.0f, false);
+    scene.propModels.Render(*depthShader, doorBatches, focus, radius * 1.45f + 8.0f, false);
+    scene.propModels.Render(*depthShader, rotorBatches, focus, radius * 1.45f + 8.0f, false);
     for (auto& npc : scene.npcs) npc->Render(*depthShader, identity, lighting.lightSpace);
     DrawVillageExtras(scene, *depthShader, identity, lighting.lightSpace);
     shadowMap.EndDepthPass();
@@ -165,6 +167,11 @@ void Renderer::Render(Scene& scene, Camera& camera, int w, int h, bool toViewpor
         batchedRevision = scene.propsRevision; batchesBuilt = true;
         CollectLanterns(scene);
     }
+    if (doorRevision != scene.doors.revision) { // a door swung, or houses changed
+        doorBatches = scene.propModels.BuildBatches(scene.doors.DrawProps(scene.propModels));
+        doorRevision = scene.doors.revision;
+    }
+    rotorBatches = scene.doors.RotorBatches(scene.propModels, scene.time);
     if (cropRevision != scene.farm.CropRevision()) { // crops planted, grown, withered or cleared
         cropBatches = BuildCropBatches(scene.farm, scene.propModels);
         cropRevision = scene.farm.CropRevision();
@@ -200,6 +207,8 @@ void Renderer::Render(Scene& scene, Camera& camera, int w, int h, bool toViewpor
     modelShader->SetUniform1f("nightGlow", lighting.glow);
     scene.propModels.Render(*modelShader, propBatches); // leaves sway at 0 and tint at 1 for the villagers
     scene.propModels.Render(*modelShader, cropBatches);
+    scene.propModels.Render(*modelShader, doorBatches);
+    scene.propModels.Render(*modelShader, rotorBatches);
     for (auto& npc : scene.npcs) npc->Render(*modelShader, view, projection);
     DrawVillageExtras(scene, *modelShader, view, projection);
     // Water last: it blends over the pond floor and anything standing in the shallows.

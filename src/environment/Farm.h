@@ -83,6 +83,8 @@ public:
     Terrain& GetTerrain() { return terrain; }
     const Terrain& GetTerrain() const { return terrain; }
     const GrassManager* GetGrassManager() const { return foliage.GetGrassManager(); }
+    // Areas with no grass or flowers (house floors): centre x, z and half extents, each turned by its yaw.
+    void SetGrassClearings(const std::vector<glm::vec4>& areas, const std::vector<float>& yaws) { foliage.SetClearings(areas, yaws); }
     // Changes whenever a crop is planted, grows, withers or is cleared (renderers cache crop instances).
     unsigned CropRevision() const { return cropRevision; }
 

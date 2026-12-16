@@ -89,13 +89,16 @@ const ColliderWorld& Scene::Colliders() {
         const auto entry=std::find_if(propCatalog.begin(),propCatalog.end(),[&](const auto& e) { return e.model==prop.model; });
         const std::string blocks=entry!=propCatalog.end() ? entry->blocks : (prop.footprint.x>0 ? "footprint" : "");
         const glm::vec2 at{prop.position.x,prop.position.z};
-        if(blocks=="footprint") colliders.Add({at,prop.footprint,prop.yaw,0});
+        const bool walkIn=entry!=propCatalog.end() && !entry->walkIn.door.empty(); // its walls collide instead (Doors)
+        if(blocks=="footprint" && !walkIn) colliders.Add({at,prop.footprint,prop.yaw,0});
         else if(blocks=="trunk") colliders.Add({at,{},0,.35f});
         else if(blocks=="circle") { // barrels, crates, rocks: round enough
             const auto half=propModels.HalfExtents(prop.model,prop.scale);
             colliders.Add({at,{},0,std::max(half.x,half.y)*.8f});
         }
     }
+    doors.Sync(props,propCatalog,propModels,propsRevision);
+    doors.AddColliders(colliders);
     // Painted Blocked tiles and water: square tiles.
     const auto& terrain=farm.GetTerrain();
     const int n=terrain.GetNumTiles();
@@ -238,6 +241,7 @@ void Scene::Init() {
         farm.Init(32, 2);
     }
     PlaceVillagers(*this, village);
+    playerPlots=village.playerPlots;
     std::string activityError;
     activities=LoadActivities("../assets/world/activities.json", activityError);
     if(!activityError.empty()) Log("Activities unavailable, using defaults: " + activityError);
@@ -491,6 +495,18 @@ void Scene::Update(float dt, bool updatePlayer) {
         ambientColor = glm::mix(glm::vec3(0.2f, 0.24f, 0.38f), dayAmbientColor, day);
     }
     farm.Update(float(hours));
+    doors.Sync(props,propCatalog,propModels,propsRevision);
+    if (doors.Update(dt)) collidersDirty = true; // a swinging door moves its collider
+    if (doors.layoutRevision != bedsAssigned) AssignBeds();
+    // No grass or flowers on house floors. Sent again when the farm's foliage is replaced (loading a
+    // world swaps in a new farm, which starts with no clearings).
+    if (doors.TakeInteriorsChanged() || farm.GetGrassManager() != clearedGrass) {
+        clearedGrass = farm.GetGrassManager();
+        std::vector<glm::vec4> areas;
+        std::vector<float> yaws;
+        for (const auto& area : doors.Interiors()) { areas.push_back({area.center, area.half}); yaws.push_back(area.yaw); }
+        farm.SetGrassClearings(areas, yaws);
+    }
     messageTimer = std::max(0.0f, messageTimer - dt);
     if (tradeOpen && !(PlayerNearMerchant() && MerchantAtStall())) tradeOpen = false; // walked off, or closing time
     if (messageTimer == 0) interactionMessage.clear();
@@ -700,16 +716,24 @@ void Scene::Interact() {
         if (events.MerchantRefuses(*this)) { say(Merchant()->GetTraits().name + " turns away. He won't trade with you."); return; }
         tradeOpen = !tradeOpen; return;
     }
+    if (sleeping) return;
     if (NPC* npc = TalkTarget(false)) { dialogue.Open(*this, *npc); return; }
+    if (PlayerBed()) { Sleep(); return; }
+    if (doors.Toggle(player.GetPosition(), player.GetLookAngles().x)) return;
     if (PlayerAtMarket()) { say(TradeHint()); return; }
+    // Farming acts on the tile the player looks at.
+    int tx = -1, tz = -1;
+    if (!FarmTarget(tx, tz)) return;
+    {
+        const glm::vec3 c = TileCenter(farm, tx, tz);
+        p.x = c.x; p.z = c.z;
+    }
     const TileType before = farm.GetTileTypeAt(p.x, p.z);
     if (before == TileType::Plot && farm.IsOnFarmPlot(p.x, p.z) && purse.seeds[purse.selected] <= 0) {
         say(purse.seeds.Total() > 0 ? "No " + std::string(CropName(purse.selected)) + " seeds. [Q] picks another kind."
                                     : "No seeds. Buy some at the market stalls.");
         return;
     }
-    int tx = -1, tz = -1;
-    farm.GetTerrain().WorldToTile(p.x, p.z, tx, tz);
     const int harvested = tx >= 0 ? farm.CropTypeAt(tx, tz) : CropCorn; // before the harvest clears the tile
     const auto result = farm.Interact(p.x, p.z, purse.selected);
     if (result.success && before == TileType::Plot) --purse.seeds[purse.selected];
@@ -720,6 +744,97 @@ void Scene::Interact() {
         return;
     }
     if (!result.message.empty()) say(result.message);
+}
+bool Scene::FarmTarget(int& x, int& z) const {
+    const auto& terrain = farm.GetTerrain();
+    const glm::vec3 feet = player.GetPosition(), eye = player.GetEyePosition();
+    const float yaw = glm::radians(player.GetLookAngles().x), pitch = glm::radians(player.GetLookAngles().y);
+    const glm::vec3 dir{std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)};
+    bool found = false;
+    glm::vec3 hit{0};
+    // March the view ray until it dips under the ground, no further than farmReach from the feet.
+    for (float t = .2f; t < 8.0f; t += .05f) {
+        const glm::vec3 q = eye + dir * t;
+        if (glm::length(glm::vec2(q.x - feet.x, q.z - feet.z)) > farmReach) break;
+        if (q.y <= farm.GetHeightAt(q.x, q.z)) { hit = q; found = true; break; }
+    }
+    if (!found) { // looking up or far off: the tile just ahead
+        const glm::vec2 ahead = glm::vec2(feet.x, feet.z) + glm::vec2(std::cos(yaw), std::sin(yaw)) * 1.2f;
+        hit = {ahead.x, 0, ahead.y};
+    }
+    if (!terrain.WorldToTile(hit.x, hit.z, x, z)) return false;
+    const Tile* tile = terrain.GetTile(x, z);
+    return tile && tile->IsFarm();
+}
+std::string Scene::FarmOwner(int x, int z) const {
+    const auto inside = [&](const PlotBounds& p) { return x >= p.x && z >= p.z && x < p.x + p.width && z < p.z + p.height; };
+    for (const auto& p : playerPlots) if (inside(p)) return "Your field";
+    for (const auto& npc : npcs) {
+        const auto& t = npc->GetTraits();
+        if (t.IsFarmer() && t.farm.Contains(x, z)) return t.name + "\u2019s farm";
+    }
+    return "Field";
+}
+std::string Scene::FarmHint() const {
+    if (sleeping) return "";
+    int x, z;
+    if (!FarmTarget(x, z)) return "";
+    const glm::vec3 c = TileCenter(farm, x, z);
+    return farm.GetInteractionHint(c.x, c.z);
+}
+const Doors::Bed* Scene::PlayerBed() const {
+    const auto p = player.GetPosition();
+    const Doors::Bed* bed = doors.BedNear(p, 2.4f);
+    if (!bed || bed->model.find("/player/") == std::string::npos) return nullptr; // only your own bed
+    return bed;
+}
+void Scene::Sleep() {
+    const Doors::Bed* bed = PlayerBed();
+    if (!bed || sleeping) return;
+    sleeping = true;
+    tradeOpen = false;
+    sleepReturn = player.GetPosition();
+    sleepLook = player.GetLookAngles();
+    sleptAt = clock.totalHours;
+    awakeMinutesPerDay = clock.minutesPerDay;
+    clock.minutesPerDay = sleepMinutesPerDay;
+    // Lie on the bed: the eye near the pillow, looking along the bed toward its foot and up a little.
+    const glm::vec2 foot = -bed->head;
+    player.Restore({bed->spot.x + bed->head.x * .6f, farm.GetHeightAt(bed->spot.x, bed->spot.z), bed->spot.z + bed->head.y * .6f},
+                   {glm::degrees(std::atan2(foot.y, foot.x)), 20.0f});
+    interactionMessage.clear();
+    Log("The player went to sleep at " + clock.Label());
+}
+void Scene::WakeUp() {
+    if (!sleeping) return;
+    sleeping = false;
+    clock.minutesPerDay = awakeMinutesPerDay;
+    player.Restore(sleepReturn, sleepLook);
+    const int hours = int(std::round(clock.totalHours - sleptAt));
+    interactionMessage = "You slept " + std::to_string(hours) + (hours == 1 ? " hour. " : " hours. ") + clock.Label();
+    messageTimer = 3.5f;
+    Log(interactionMessage);
+}
+void Scene::AssignBeds() {
+    bedsAssigned = doors.layoutRevision;
+    const auto& beds = doors.Beds();
+    std::vector<bool> taken(beds.size(), false);
+    for (size_t i = 0; i < npcs.size(); ++i) {
+        auto& npc = *npcs[i];
+        npc.ClearBed();
+        if (!npc.GetTraits().IsFarmer() || i >= routines.size() || routines[i].home.x < 0) continue;
+        const glm::vec3 home = TileCenter(farm, routines[i].home.x, routines[i].home.y);
+        int best = -1;
+        float bestDistance = 14; // the house stands a few tiles from the yard spot
+        for (size_t b = 0; b < beds.size(); ++b) {
+            if (taken[b] || beds[b].model.find("/player/") != std::string::npos) continue;
+            const float d = glm::length(glm::vec2(beds[b].spot.x - home.x, beds[b].spot.z - home.z));
+            if (d < bestDistance) { bestDistance = d; best = int(b); }
+        }
+        if (best < 0) continue;
+        taken[best] = true;
+        npc.SetBed(beds[best].spot, beds[best].head);
+    }
 }
 NPC* Scene::TalkTarget(bool includeMerchant) {
     const auto p = player.GetPosition();

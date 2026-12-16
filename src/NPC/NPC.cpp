@@ -74,8 +74,10 @@ std::string NPC::StateClip(CharacterState state) const {
 }
 
 void NPC::Update(float dt) {
-    physics.Update(dt);
-    worldPosition.y += physics.velocity.y * dt;
+    if (!inBed) { // lying on a bed: held up by the mattress, not the ground
+        physics.Update(dt);
+        worldPosition.y += physics.velocity.y * dt;
+    }
     animationTime += dt;
     AdvancePreview(dt);
     sm.Update(dt);
@@ -113,7 +115,7 @@ void NPC::Update(float dt) {
 
 
 void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection) {
-    if (hidden) return; // asleep indoors
+    if (hidden && !inBed) return; // asleep indoors (a villager in bed is drawn lying on it)
     shader.Bind();
     shader.SetUniformMat4f("view", view);
     shader.SetUniformMat4f("projection", projection);
@@ -125,6 +127,8 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
         renderPos.y -= sitAmount * characterModel->GetSeatFit().feetRise * modelScale * worldScale;
         glm::mat4 transform = glm::translate(glm::mat4(1.0f), renderPos);
         transform = glm::rotate(transform, worldRotation, glm::vec3(0.0f, 1.0f, 0.0f));
+        // In bed: on the back, face up, the head toward the model's -z (LieDown turns that to the pillow).
+        if (inBed) transform = glm::rotate(transform, -glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
         transform = glm::scale(transform, glm::vec3(modelScale * worldScale));
 
         // Offset so model's lowest point sits exactly at render position
@@ -183,6 +187,26 @@ void NPC::Render(Shader& shader, const glm::mat4& view, const glm::mat4& project
         // Fallback to skeleton rendering
         skeleton.Render(shader, GetWorldTransform());
     }
+}
+
+void NPC::LieDown() {
+    // The model is drawn 2.5 units tall (see modelScale): feet at the pivot, the head toward bedHead.
+    bedReturn = worldPosition; bedReturnYaw = worldRotation;
+    const glm::vec2 head = glm::length(bedHead) > 1e-4f ? glm::normalize(bedHead) : glm::vec2(0, -1);
+    const float length = 2.4f * worldScale;
+    worldPosition = {bedSpot.x - head.x * length * .5f, bedSpot.y + GetGroundOffset() + .12f, bedSpot.z - head.y * length * .5f};
+    worldRotation = std::atan2(-head.x, -head.y); // turns the model's -z (the head, lying) toward the pillow
+    physics.velocity = glm::vec3(0);
+    inBed = true;
+    actionClip.clear(); queuedClip.clear(); handProp.clear(); clipSeated = false;
+    Idle();
+}
+
+void NPC::GetUp() {
+    if (!inBed) return;
+    inBed = false;
+    worldPosition = bedReturn; worldRotation = bedReturnYaw;
+    physics.velocity = glm::vec3(0);
 }
 
 glm::mat4 NPC::GetWorldTransform() const {
@@ -265,6 +289,7 @@ void NPC::ClearJobs() {
     jobs.clear();
     activityHours = 0;
     actionClip.clear(); queuedClip.clear(); handProp.clear(); clipSeated = false;
+    if (inBed) GetUp();
     hidden = false;
     route.clear(); routeX = routeZ = -1;
     workTimer = 0;
@@ -374,6 +399,7 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
                 tavernPayment += paid;
                 lastJobResult = "Paid " + std::to_string(paid) + " coins at the tavern";
             }
+            if (inBed) GetUp();
             hidden = false;
             Idle();
         }
@@ -417,6 +443,7 @@ void NPC::UpdateJobs(Farm& farm, float dt, float gameHours, float hourOfDay) {
         activityHours = job.endHour >= 0 ? std::fmod(job.endHour - hourOfDay + 24.0f, 24.0f) : job.hours;
         if (activityHours > 12) activityHours = .05f; // arrived after the end hour (no activity lasts 12 h)
         hidden = job.type == JobType::Sleep;
+        if (hidden && hasBed) LieDown();
         lastJobResult = JobName(job.type);
         if (job.type == JobType::Store) {
             lastJobResult = "Stored " + std::to_string(traits.numCrops) + " crops at the barn";
@@ -510,6 +537,7 @@ void NPC::RestoreModel(ModelType type, std::unique_ptr<CharacterModel> loadedMod
     skeleton.ResetPose();
 }
 void NPC::ResolveGround(Farm& farm) {
+    if (inBed) { UpdateAABB(); return; }
     farm.ResolveTerrainCollision(worldPosition, physics, GetGroundOffset());
     UpdateAABB();
 }

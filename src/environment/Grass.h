@@ -29,6 +29,9 @@ public:
     void Render(Shader& shader, const glm::mat4& view, const glm::mat4& projection, float time);
     void SetDensity(float d);
     void UpdateTerrainMask(const Terrain& terrain);
+    // Areas with no blades (house floors): centre x, z and half extents, each turned by its yaw.
+    void SetClearings(const std::vector<glm::vec4>& areas, const std::vector<float>& yaws);
+    static constexpr int maxClearings = 64; // grass.shader's clearBox array
     const VertexBuffer* InstanceBuffer() const { return instanceVB; }
     unsigned TerrainMask() const { return terrainMask; }
     
@@ -48,4 +51,5 @@ private:
     float worldSize = 0;
     bool buffersBuilt = false;
     std::vector<GrassInstance> instances;
+    std::vector<glm::vec4> clearings, clearingRotations; // rotations: cos, sin of each yaw
 };

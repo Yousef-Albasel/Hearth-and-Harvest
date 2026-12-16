@@ -40,6 +40,12 @@ class NPC{
         Job activity;              // the activity in progress while activityHours > 0
         float activityHours = 0.0f; // game hours left at the current activity
         bool hidden = false;       // asleep indoors
+        bool hasBed = false, inBed = false; // inBed: asleep and drawn lying on the bed
+        glm::vec3 bedSpot{0}, bedReturn{0}; // bedReturn: where the villager stood before lying down
+        glm::vec2 bedHead{0, -1};
+        float bedReturnYaw = 0;
+        void LieDown();
+        void GetUp();
         float sitAmount = 0.0f;    // 0 standing .. 1 seated (tavern visits); eases over ~0.4 s
         int storedCrops = 0;       // crops kept in the barn (saved with the world)
         float moveSpeed = 3.0f;
@@ -163,6 +169,13 @@ class NPC{
         // What the NPC is doing now, for the inspector: "Sleep (5.2 h left)", "Water tile (51, 24)"...
         std::string CurrentJobText() const;
         bool IsHidden() const { return hidden; }
+        // A bed inside the villager's own house (Doors::Beds): asleep, the villager lies on it instead of
+        // vanishing indoors. spot: the mattress top centre; head: the direction the pillow end points.
+        void SetBed(glm::vec3 spot, glm::vec2 head) { bedSpot = spot; bedHead = head; hasBed = true; }
+        void ClearBed() { hasBed = false; }
+        bool HasBed() const { return hasBed; }
+        glm::vec3 BedSpot() const { return bedSpot; }
+        bool InBed() const { return inBed; }
         bool IsSeated() const { return sitAmount > 0 || (activityHours > 0 && clipSeated); }
         // Walking the last stretch to a seat: seats sit inside their bench's collider, so the scene
         // lets the villager step through it instead of sliding around it forever.

@@ -228,6 +228,12 @@ void GrassManager::Render(Shader& shader, const glm::mat4& view, const glm::mat4
     glBindTexture(GL_TEXTURE_2D,terrainMask);
     shader.SetUniform1i("terrainMask",3);
     shader.SetUniform1f("worldSize",worldSize);
+    shader.SetUniform1i("clearCount",int(clearings.size()));
+    for(size_t i=0;i<clearings.size();++i) {
+        const auto& a=clearings[i]; const auto& r=clearingRotations[i];
+        shader.SetUniform4f("clearBox["+std::to_string(i)+"]",a.x,a.y,a.z,a.w);
+        shader.SetUniform4f("clearRot["+std::to_string(i)+"]",r.x,r.y,0,0);
+    }
 
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -241,4 +247,12 @@ void GrassManager::Render(Shader& shader, const glm::mat4& view, const glm::mat4
 
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
+}
+
+void GrassManager::SetClearings(const std::vector<glm::vec4>& areas, const std::vector<float>& yaws) {
+    clearings.clear(); clearingRotations.clear();
+    for(size_t i=0;i<areas.size() && i<yaws.size() && int(clearings.size())<maxClearings;++i) {
+        clearings.push_back(areas[i]);
+        clearingRotations.push_back({std::cos(yaws[i]),std::sin(yaws[i]),0,0});
+    }
 }

@@ -20,6 +20,10 @@ uniform mat4 projection;
 uniform float time;
 uniform sampler2D terrainMask;
 uniform float worldSize;
+// Areas with no blades (house floors): centre x, z and half extents, and cos/sin of each area's yaw.
+uniform int clearCount;
+uniform vec4 clearBox[64];
+uniform vec4 clearRot[64];
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -37,7 +41,13 @@ float patchNoise(vec2 p) {
 void main() {
     // Editing updates this small mask; all blade geometry/instances stay loaded.
     float density = texture(terrainMask, aInstancePos.xz / worldSize + 0.5).r;
-    if (density <= aDensityThreshold) {
+    bool cleared = false;
+    for (int i = 0; i < clearCount; ++i) {
+        vec2 d = aInstancePos.xz - clearBox[i].xy;
+        vec2 local = vec2(d.x * clearRot[i].x - d.y * clearRot[i].y, d.x * clearRot[i].y + d.y * clearRot[i].x);
+        if (abs(local.x) < clearBox[i].z && abs(local.y) < clearBox[i].w) cleared = true;
+    }
+    if (density <= aDensityThreshold || cleared) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         TexCoord = vec2(0); Height = 0; WorldPos = vec3(0);
         GroundColor = vec3(0); Normal = vec3(0, 1, 0);

@@ -23,6 +23,9 @@ private:
     ShadowMap shadowMap;
     std::vector<PropModels::Batch> propBatches; // props grouped by model, rebuilt when the props change
     unsigned batchedRevision = 0;
+    std::vector<PropModels::Batch> doorBatches; // walk-in houses' doors at their current swing
+    std::vector<PropModels::Batch> rotorBatches; // turning parts (windmill sails), posed every frame
+    unsigned doorRevision = ~0u;
     std::vector<PropModels::Batch> cropBatches; // crop plants (CropVisuals.h), rebuilt when the farm's crops change
     unsigned cropRevision = 0;
     // Every lantern in the world (rebuilt with the prop batches); the nearest are lit each night frame.

@@ -1,0 +1,14 @@
+loadworld
+hour 9
+speed 2
+run 20
+shot ../docs/images/shot_village.png 55 40 55  0 0 0
+shot ../docs/images/shot_plaza.png 11 4 11  0 1 -2
+shot ../docs/images/shot_tavern.png 16 4 7  15 1 -5
+shot ../docs/images/shot_player_house.png 38 5 -12  46.5 1.5 -22.6
+hour 19.5
+run 10
+shot ../docs/images/shot_dusk.png 10 4 10  0 1 0
+hour 22.5
+run 5
+shot ../docs/images/shot_night.png 22 9 22  0 0 0

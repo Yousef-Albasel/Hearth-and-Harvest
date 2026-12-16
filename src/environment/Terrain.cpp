@@ -303,6 +303,11 @@ float Terrain::HillHeight(float worldX, float worldZ) const {
     const float rise = std::max(GetHalfSize() - relief.flatRadius, 1.0f);
     float t = std::clamp((distance - relief.flatRadius) / rise, 0.0f, 1.0f);
     t = t * t * (3 - 2 * t);
+    for (const auto& f : relief.flats) {
+        const float dx = worldX - f.x, dz = worldZ - f.y;
+        float k = std::clamp((std::sqrt(dx * dx + dz * dz) - f.z) / 12.0f, 0.0f, 1.0f);
+        t *= k * k * (3 - 2 * k);
+    }
     const float n = .65f * ReliefNoise(worldX * .035f, worldZ * .035f, relief.seed) +
         .35f * ReliefNoise(worldX * .09f, worldZ * .09f, relief.seed + 1);
     return relief.hillHeight * t * (.3f + .7f * n);

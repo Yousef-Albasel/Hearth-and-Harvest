@@ -30,6 +30,24 @@ struct PropCatalogEntry {
     // way to face (degrees from the model's front; default: toward the model).
     struct SpotRule { std::string kind; glm::vec2 at{0}; float yawDeg = 0; bool faceModel = true; };
     std::vector<SpotRule> spots;
+    // Walk-in buildings ("walkIn" in village.json names the sidecar written with the model): the model is a
+    // hollow shell whose walls collide one by one, with a hinged door the player opens (scene/Doors.h).
+    struct WalkIn {
+        std::string door;              // the door's model ("" = not walk-in: the footprint blocks as usual)
+        glm::vec3 hinge{0};            // hinge at the door's foot, in the shell model's space
+        float openDeg = 100;           // swing when fully open (about +y; positive opens inward)
+        std::vector<glm::vec4> walls;  // x0, z0, x1, z1 boxes in the shell model's ground plane
+        // Beds: mattress top centre (shell model space) and the direction the pillow end points (x, z).
+        struct Bed { glm::vec3 at{0}; glm::vec2 head{0, -1}; };
+        std::vector<Bed> beds;
+    } walkIn;
+    // A part that turns ("rotor" in village.json names the sidecar), like a windmill's sails: its model's
+    // origin is the hub, placed at pivot (the building model's space) and spun about axis.
+    struct Rotor {
+        std::string model;             // "" = nothing turns
+        glm::vec3 pivot{0}, axis{0, 0, 1};
+        float rpm = 0;
+    } rotor;
 };
 
 struct Farmstead {
@@ -61,6 +79,7 @@ struct VillageLayout {
     bool hasMerchantHome = false;
     std::vector<glm::vec3> tavernTables;
     std::vector<Seat> tavernSeats;
+    std::vector<PlotBounds> playerPlots; // the player's own fields ("plots" in village.json), pre-tilled
     glm::vec3 playerStart{0};
     float playerYaw = -90;
 };

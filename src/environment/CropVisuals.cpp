@@ -7,23 +7,22 @@
 #include <map>
 
 namespace {
-// Every crop has four growth models from Quaternius' Nature Crops Pack (CC0):
-// assets/nature/quaternius_crops/<Name>_1..4.obj. Turnips use the beet and cabbages the
-// lettuce, the closest plants in the pack.
-//   seeded / watered       <Name>_1
-//   growing, stage <= 1    <Name>_2
-//   growing, stage 2       <Name>_3
-//   grown (ripe)           <Name>_4
-//   withered               <Name>_4, brown, drooping
-struct CropKind { const char* name; const char* pack; float height; };
+// Every crop has four growth models, made in Blender for this game (low-poly, flat colors):
+// assets/nature/crops/<name>_1..4.glb, built by assets/nature/crops/source/make_crops.py.
+//   seeded / watered       <name>_1   seedling on a soil mound
+//   growing, stage <= 1    <name>_2   young plant
+//   growing, stage 2       <name>_3   nearly grown (green ears, small fruit)
+//   grown (ripe)           <name>_4
+//   withered               <name>_4, brown, drooping
+struct CropKind { const char* name; float height; };
 const CropKind Kinds[] = {
-    {"wheat", "Wheat", 1.0f},
-    {"corn", "Corn", 1.7f},
-    {"carrot", "Carrot", .6f},
-    {"pumpkin", "Pumpkin", .55f},
-    {"turnip", "Beet", .5f},
-    {"melon", "Watermelon", .5f},
-    {"cabbage", "Lettuce", .4f},
+    {"wheat", 1.0f},
+    {"corn", 1.7f},
+    {"carrot", .6f},
+    {"pumpkin", .55f},
+    {"turnip", .5f},
+    {"melon", .5f},
+    {"cabbage", .4f},
 };
 constexpr float MaxRipeWidth = .95f; // world units; four plants share a 2 x 2 tile
 
@@ -38,7 +37,7 @@ struct CropLook {
 };
 
 std::string StageModel(const CropKind& kind, int stage) {
-    return std::string("nature/quaternius_crops/") + kind.pack + "_" + std::to_string(stage) + ".obj";
+    return std::string("nature/crops/") + kind.name + "_" + std::to_string(stage) + ".glb";
 }
 
 bool LookFor(const Tile& tile, const std::string& crop, CropLook& look) {
@@ -61,8 +60,8 @@ bool LookFor(const Tile& tile, const std::string& crop, CropLook& look) {
     return true;
 }
 
-// The pack's models stand on y = 0 with roots below it (a carrot's root reaches -0.6), so plants
-// are placed with y = 0 on the soil and the roots stay buried; only the part above ground counts
+// The models stand on y = 0 (the soil line); anything below it (a turnip's bulb) stays buried,
+// so plants are placed with y = 0 on the soil; only the part above ground counts
 // for height. One scale for every stage of a crop: the ripe model's top fits the kind's height,
 // and it is no wider than MaxRipeWidth.
 float CropScale(PropModels& models, const CropLook& look) {
@@ -122,8 +121,8 @@ std::vector<PropModels::Batch> BuildCropBatches(const Farm& farm, PropModels& mo
             const glm::vec3 axis{std::cos(side), 0, std::sin(side)};
             const glm::mat4 lean = glm::translate(glm::mat4(1), plant.position) *
                 glm::rotate(glm::mat4(1), look.lean * (.4f + .6f * r1), axis) * glm::translate(glm::mat4(1), -plant.position);
-            // Like PropModels::Transform, centered in x and z, but with the model's y = 0 (the pack's
-            // ground) on the soil instead of its lowest point.
+            // Like PropModels::Transform, centered in x and z, but with the model's y = 0 (the soil
+            // line) on the soil instead of its lowest point.
             const auto lo = model->GetModelMin(), hi = model->GetModelMax();
             const glm::mat4 placed = glm::translate(glm::mat4(1), plant.position) *
                 glm::rotate(glm::mat4(1), plant.yaw, glm::vec3(0, 1, 0)) * glm::scale(glm::mat4(1), glm::vec3(plant.scale)) *

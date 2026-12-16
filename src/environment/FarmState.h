@@ -32,6 +32,9 @@ struct TerrainRelief {
     float flatRadius = 0, hillHeight = 0;
     uint32_t seed = 1;
     std::vector<Pond> ponds;
+    // Extra flat ground outside the village disc (the player's homestead): x, z (world) and radius.
+    // Hills fade back in over a few tiles past the radius.
+    std::vector<glm::vec3> flats;
 };
 struct PlotBounds { int x = 14, z = 14, width = 4, height = 4; };
 struct FarmState {

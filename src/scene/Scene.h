@@ -10,6 +10,7 @@
 #include "engine/GameClock.h"
 #include "environment/PropModels.h"
 #include "scene/Village.h"
+#include "scene/Doors.h"
 #include "NPC/NPC.h"
 #include "player/FirstPersonController.h"
 #include <deque>
@@ -69,6 +70,28 @@ public:
     // Solid shapes walkers slide along (props + Blocked tiles), rebuilt after edits.
     const ColliderWorld& Colliders();
     bool collidersDirty = true;   // set by anything that adds, moves or removes a solid
+    Doors doors;                  // walk-in houses: per-wall collision and hinged doors (E opens and closes)
+    const GrassManager* clearedGrass = nullptr; // the grass that last got the house-floor clearings
+    unsigned bedsAssigned = ~0u;  // doors.layoutRevision when villagers last got their beds
+    void AssignBeds();            // each farmer gets the free bed nearest its home (Doors::Beds)
+    // The player's own fields ("plots" in village.json).
+    std::vector<PlotBounds> playerPlots;
+    // Farming acts on the tile the player looks at: the view ray's hit on the ground within farmReach of
+    // the feet, else the tile just ahead. False when that tile isn't farmland.
+    bool FarmTarget(int& x, int& z) const;
+    static constexpr float farmReach = 3.5f;
+    std::string FarmOwner(int x, int z) const;   // "Your field", "Mara's farm" or "Field"
+    std::string FarmHint() const;                // the targeted tile's action ("[E] Water") or ""
+    // Sleeping in the player's own bed: E at the bed lies down and the clock runs fast; Space wakes.
+    bool sleeping = false;
+    const Doors::Bed* PlayerBed() const;         // the player's bed within reach, or nullptr
+    void Sleep();
+    void WakeUp();
+    static constexpr float sleepMinutesPerDay = 1; // 2.5 real seconds per game hour (the clock's lowest valid speed)
+    float awakeMinutesPerDay = 20;
+    glm::vec3 sleepReturn{0};
+    glm::vec2 sleepLook{0};
+    double sleptAt = 0;                          // game hours when the player lay down
     unsigned propsRevision = 0;   // bumped whenever props change (renderers cache their draw batches)
     static constexpr float playerRadius = .35f, npcRadius = .3f;
     std::vector<world::MapLabel> labels;

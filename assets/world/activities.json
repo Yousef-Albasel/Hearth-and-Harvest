@@ -11,6 +11,10 @@
                     "chore": "water", "every": 14, "prop": "bucket", "open": [6, 19] },
     "fish":       { "label": "Fish at the pond", "clips": ["Fishing Idle", "Fishing"], "hours": 1.5,
                     "fills": { "fun": 0.35, "hunger": 0.1 }, "prop": "rod", "open": [6, 20] },
+    "mill":       { "label": "Take grain to the mill", "clips": ["Pick Fruit", "Plant", "Idle"], "hours": 0.5,
+                    "fills": { "fun": 0.05 }, "chore": "mill", "every": 20, "open": [8, 18] },
+    "warm_fire":  { "label": "Warm up by the fire", "clips": ["Idle2", "Idle"], "hours": 0.5,
+                    "fills": { "fun": 0.15, "energy": 0.1 }, "open": [17, 23] },
     "lean":       { "label": "Watch the village", "clips": ["Idle2", "Idle"], "hours": 0.5,
                     "fills": { "fun": 0.08, "energy": 0.1 }, "open": [6, 21] }
   },

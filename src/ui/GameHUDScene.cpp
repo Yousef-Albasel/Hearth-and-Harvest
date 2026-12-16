@@ -6,6 +6,7 @@
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <filesystem>
 #include <string>
 
@@ -53,6 +54,11 @@ void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int
         EndFrame();
         return;
     }
+    if (scene.sleeping) {
+        SleepOverlay(scene.clock.Label(), float(scene.clock.totalHours - scene.sleptAt));
+        EndFrame();
+        return;
+    }
     if (scene.dialogue.IsOpen()) {
         if (input.Pressed(GLFW_KEY_F8)) promptDebug = !promptDebug;
         DrawChat(scene, input);
@@ -64,11 +70,98 @@ void GameHUD::Draw(Scene& scene, const glm::mat4& viewProjection, int width, int
         std::string hint = scene.interactionMessage;
         if (hint.empty()) hint = scene.TradeHint();
         if (hint.empty()) hint = scene.TalkHint();
-        if (hint.empty()) hint = scene.farm.GetInteractionHint(p.x, p.z);
+        if (hint.empty() && !scene.tradeOpen && scene.PlayerBed()) hint = "[E] Sleep";
+        if (hint.empty() && !scene.tradeOpen) hint = scene.doors.Hint(p, scene.player.GetLookAngles().x);
+        if (hint.empty() && !scene.tradeOpen) hint = scene.FarmHint();
+        if (!scene.tradeOpen) DrawFarmTile(scene, viewProjection);
         if (hint.empty()) hint = scene.QuestText(); // a villager's request the player took
         if (!hint.empty()) Hint(hint);
     }
     EndFrame();
+}
+
+namespace {
+std::string Hours(float hours) { // "5 h 20 min", "40 min"
+    const int minutes = std::max(0, int(std::round(hours * 60)));
+    if (minutes < 60) return std::to_string(minutes) + " min";
+    const int h = minutes / 60, m = minutes % 60;
+    return std::to_string(h) + " h" + (m ? " " + std::to_string(m) + " min" : std::string());
+}
+std::string Capital(std::string s) { if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0]))); return s; }
+}
+
+// The farm tile the player looks at: an outline on the ground and the card with its crop, growth and water.
+void GameHUD::DrawFarmTile(Scene& scene, const glm::mat4& viewProjection) {
+    int x, z;
+    if (!scene.FarmTarget(x, z)) return;
+    const auto& terrain = scene.farm.GetTerrain();
+    const ::Tile* tile = terrain.GetTile(x, z);
+    if (!tile) return;
+    // Outline: the tile's corners on the ground, projected to the screen.
+    const float size = terrain.GetTileSize(), half = terrain.GetHalfSize();
+    const glm::vec2 c0{-half + x * size, -half + z * size};
+    const glm::vec2 offsets[4] = {{.06f, .06f}, {size - .06f, .06f}, {size - .06f, size - .06f}, {.06f, size - .06f}};
+    glm::vec2 corners[4];
+    bool onScreen = true;
+    for (int i = 0; i < 4; ++i) {
+        const glm::vec2 g = c0 + offsets[i];
+        const glm::vec4 clip = viewProjection * glm::vec4(g.x, scene.farm.GetHeightAt(g.x, g.y) + .04f, g.y, 1);
+        if (clip.w <= .05f) { onScreen = false; break; }
+        corners[i] = {(clip.x / clip.w * .5f + .5f) * painter.Width(), (.5f - clip.y / clip.w * .5f) * painter.Height()};
+    }
+    if (onScreen) TileOutline(corners, 1);
+
+    const auto& crop = tile->crop;
+    const std::string name = Capital(CropName(scene.farm.CropTypeAt(x, z)));
+    TileView view;
+    view.owner = scene.FarmOwner(x, z);
+    const float T = std::max(crop.growthTime, .01f);
+    const auto growthLeft = [&] { return std::max(0.0f, (3 - std::max(crop.growthStage, 1)) * T - crop.growthTimer); };
+    const char* stages[] = {"Seedling", "Young plant", "Nearly grown", "Ripe"};
+    const auto witherWarning = [&] {
+        const float left = crop.witherTime - crop.timeSinceWatered;
+        if (left < crop.witherTime * .6f) view.warning = "Withers in " + Hours(left) + " without water";
+    };
+    switch (tile->type) {
+    case TileType::Plot:
+        view.title = "Tilled soil";
+        view.state = "Ready to sow";
+        break;
+    case TileType::Seeded:
+        view.title = name;
+        view.state = "Seeded \u2013 needs water to sprout";
+        view.growth = 0; view.growthText = "Seedling (not growing until watered)";
+        view.water = 0; view.waterText = "Dry";
+        witherWarning();
+        break;
+    case TileType::Watered:
+        view.title = name;
+        view.state = "Watered and growing";
+        view.growth = std::clamp((std::max(crop.growthStage, 1) - 1 + crop.growthTimer / T) / 2.0f, 0.0f, 1.0f);
+        view.growthText = std::string(stages[std::clamp(crop.growthStage, 0, 3)]) + " \u2013 ripe in about " + Hours(growthLeft());
+        view.water = crop.waterLevel;
+        view.waterText = "Water: dry in " + Hours(crop.waterLevel / std::max(crop.waterDecayRate, .001f));
+        break;
+    case TileType::Growing:
+        view.title = name;
+        view.state = "Growing \u2013 water it again";
+        view.growth = std::clamp((crop.growthStage - 1 + crop.growthTimer / T) / 2.0f, 0.0f, 1.0f);
+        view.growthText = std::string(stages[std::clamp(crop.growthStage, 0, 3)]) + " \u2013 ripe in about " + Hours(growthLeft());
+        view.water = 0; view.waterText = "Water: dry";
+        witherWarning();
+        break;
+    case TileType::Grown:
+        view.title = name;
+        view.state = "Ripe \u2013 ready to harvest";
+        view.growth = 1; view.growthText = "Ripe";
+        break;
+    case TileType::Withered:
+        view.title = name + " (withered)";
+        view.state = "Dried out \u2013 clear it to sow again";
+        break;
+    default: return;
+    }
+    TilePanel(view);
 }
 
 void GameHUD::DrawChat(Scene& scene, const ui::InputFrame& input) {

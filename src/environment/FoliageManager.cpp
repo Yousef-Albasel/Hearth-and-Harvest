@@ -113,7 +113,7 @@ void FoliageManager::Render(const glm::mat4& view, const glm::mat4& projection,
         render::ApplyLighting(*flowerShader);
         glDisable(GL_CULL_FACE); // Flower petals and leaf cards are double-sided.
         for (const auto& flower : flowers) {
-            if(!flower.visible) continue;
+            if(!flower.visible || flower.cleared) continue;
             if (glm::length(glm::vec2(flower.position.x - cameraPos.x, flower.position.z - cameraPos.z)) > 50) continue;
             const auto& asset = flowerAssets[flower.asset];
             flowerShader->SetUniform1f("baseY", asset.model->GetModelMin().y);
@@ -132,4 +132,22 @@ void FoliageManager::Swap(FoliageManager& other) noexcept {
     using std::swap;
     swap(grassManager,other.grassManager); swap(grassShader,other.grassShader);
     flowerAssets.swap(other.flowerAssets); flowers.swap(other.flowers); flowerShader.swap(other.flowerShader);
+}
+
+void FoliageManager::SetClearings(const std::vector<glm::vec4>& areas, const std::vector<float>& yaws) {
+    clearings=areas; clearingYaws=yaws;
+    if(grassManager) grassManager->SetClearings(areas,yaws);
+    ApplyClearingsToFlowers();
+}
+void FoliageManager::ApplyClearingsToFlowers() {
+    for(auto& flower:flowers) {
+        flower.cleared=false;
+        for(size_t i=0;i<clearings.size() && i<clearingYaws.size();++i) {
+            const auto& a=clearings[i];
+            const float c=std::cos(clearingYaws[i]), s=std::sin(clearingYaws[i]);
+            const float dx=flower.position.x-a.x, dz=flower.position.z-a.y;
+            const float lx=dx*c-dz*s, lz=dx*s+dz*c;   // into the area's frame (as Collider)
+            if(std::abs(lx)<a.z+flower.radius && std::abs(lz)<a.w+flower.radius) { flower.cleared=true; break; }
+        }
+    }
 }

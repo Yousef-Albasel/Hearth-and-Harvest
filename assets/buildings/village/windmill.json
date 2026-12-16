@@ -1,0 +1,19 @@
+{
+  "model": "windmill.glb",
+  "height": 14.1,
+  "rotor": {
+    "model": "windmill_sails.glb",
+    "pivot": [
+      0.0,
+      10.2,
+      3.25
+    ],
+    "axis": [
+      0,
+      0,
+      1
+    ],
+    "rpm": 5.0,
+    "note": "origin of the sails model is the hub; it turns about the axis (model space, glTF Y-up)"
+  }
+}

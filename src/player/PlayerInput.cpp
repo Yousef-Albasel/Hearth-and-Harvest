@@ -13,6 +13,13 @@ void PlayerInput::Update(GLFWwindow* window, Scene& scene, Camera& camera, float
         for (auto& d : dealDown) d = true; // a digit typed in the chat must not trade afterwards
         return;
     }
+    // Asleep in bed: the clock races; Space wakes the player. No walking, looking or other keys.
+    if (active && scene.sleeping) {
+        camera.SetLookAngles(scene.player.GetLookAngles());
+        if (wasActive && jump && !spaceDown) scene.WakeUp();
+        lastX = x; lastY = y; wasActive = active; spaceDown = jump; interactDown = interact; talkDown = talk;
+        return;
+    }
     // The trade panel: W/S or the arrows pick a deal, Enter or Space takes it; the player stands still.
     const bool up = glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS;
     const bool down = glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS;

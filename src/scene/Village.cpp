@@ -87,9 +87,62 @@ std::map<std::string, PropCatalogEntry> ReadCatalog(const Json& j) {
             rule.yawDeg = r.value("yawDeg", 0.0f);
             entry.spots.push_back(rule);
         }
+        // Walk-in buildings: the sidecar written with the model (wall boxes, the door model and its hinge).
+        // The door model sits next to the shell. A missing or broken sidecar leaves the house solid.
+        if (m.contains("walkIn")) {
+            try {
+                const std::string sidecar = m.at("walkIn").get<std::string>();
+                if (sidecar.find("..") != std::string::npos || sidecar.find(':') != std::string::npos)
+                    throw std::runtime_error("Invalid walkIn path");
+                const Json w = ReadJson(std::filesystem::path("../assets") / sidecar);
+                const auto slash = entry.model.rfind('/');
+                const std::string folder = slash == std::string::npos ? std::string() : entry.model.substr(0, slash + 1);
+                const auto& d = w.at("door");
+                const std::string door = folder + d.at("model").get<std::string>();
+                if (!world::ValidPropModel(door)) throw std::runtime_error("Invalid door model");
+                const auto& h = d.at("hinge");
+                entry.walkIn.hinge = {h.at(0).get<float>(), h.at(1).get<float>(), h.at(2).get<float>()};
+                entry.walkIn.openDeg = std::clamp(d.value("openDeg", 100.0f), -180.0f, 180.0f);
+                for (const auto& b : w.at("wallColliders"))
+                    entry.walkIn.walls.push_back({b.at(0).get<float>(), b.at(1).get<float>(), b.at(2).get<float>(), b.at(3).get<float>()});
+                for (const auto& b : w.value("beds", Json::array())) {
+                    PropCatalogEntry::WalkIn::Bed bed;
+                    bed.at = {b.at("at").at(0).get<float>(), b.at("at").at(1).get<float>(), b.at("at").at(2).get<float>()};
+                    if (b.contains("head")) bed.head = {b.at("head").at(0).get<float>(), b.at("head").at(1).get<float>()};
+                    entry.walkIn.beds.push_back(bed);
+                }
+                entry.walkIn.door = door;
+            } catch (const std::exception&) { entry.walkIn = {}; }
+        }
+        if (m.contains("rotor")) {
+            try {
+                const std::string sidecar = m.at("rotor").get<std::string>();
+                if (sidecar.find("..") != std::string::npos || sidecar.find(':') != std::string::npos)
+                    throw std::runtime_error("Invalid rotor path");
+                const auto& r = ReadJson(std::filesystem::path("../assets") / sidecar).at("rotor");
+                const auto slash = entry.model.rfind('/');
+                const std::string folder = slash == std::string::npos ? std::string() : entry.model.substr(0, slash + 1);
+                const std::string part = folder + r.at("model").get<std::string>();
+                if (!world::ValidPropModel(part)) throw std::runtime_error("Invalid rotor model");
+                const auto vec = [&](const char* key, glm::vec3 fallback) {
+                    if (!r.contains(key)) return fallback;
+                    const auto& a = r.at(key);
+                    return glm::vec3(a.at(0).get<float>(), a.at(1).get<float>(), a.at(2).get<float>());
+                };
+                entry.rotor.pivot = vec("pivot", glm::vec3(0));
+                entry.rotor.axis = vec("axis", glm::vec3(0, 0, 1));
+                entry.rotor.rpm = std::clamp(r.value("rpm", 5.0f), -60.0f, 60.0f);
+                entry.rotor.model = part;
+            } catch (const std::exception&) { entry.rotor = {}; }
+        }
         catalog[name] = entry;
     }
     return catalog;
+}
+
+// Preferred fence segment length (world units), shared by farmsteads and the player's plots.
+float FenceSegment(const Json& j) {
+    return j.contains("farmsteads") ? j.at("farmsteads").value("fenceSegment", 6.0f) : 6.0f;
 }
 
 // Deterministic hash in [0, 1) for scatter decisions.
@@ -136,6 +189,9 @@ void Scatter(const Context& c, const Json& entries, const std::vector<char>& isP
         for (const auto& s : v.farmsteads)
             if (t.x > s.plot.x - clearance && t.x < s.plot.x + s.plot.width + clearance &&
                 t.y > s.plot.z - clearance && t.y < s.plot.z + s.plot.height + clearance) return true;
+        for (const auto& p : v.playerPlots)
+            if (t.x > p.x - clearance && t.x < p.x + p.width + clearance &&
+                t.y > p.z - clearance && t.y < p.z + p.height + clearance) return true;
         return false;
     };
     const auto offset = [&](const Json& a) { return c.center + glm::vec2{a.at(0).get<float>(), a.at(1).get<float>()}; };
@@ -259,6 +315,18 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
     glm::vec3 plazaColor = pathColor;
     if (hasPlazaColor) { const auto& pc = j.at("plaza").at("color"); plazaColor = {pc.at(0).get<float>(), pc.at(1).get<float>(), pc.at(2).get<float>()}; }
     std::vector<char> isPath(size_t(c.grid) * c.grid, 0), isWater(size_t(c.grid) * c.grid, 0);
+    // Ring roads ("rings" in paths): square loops round the center joining the straight paths,
+    // halfSize tiles from the center (to the road's middle), halfWidth tiles each side.
+    std::vector<glm::vec2> rings; // halfSize, halfWidth
+    for (const auto& ring : paths.value("rings", Json::array()))
+        rings.push_back({ring.at("halfSize").get<float>(), ring.value("halfWidth", halfWidth)});
+    // Lanes ("lanes" in paths): straight strips between two points (tiles from the center), e.g. the
+    // track from the ring road out to the player's homestead.
+    struct Lane { glm::vec2 a, b; float half; };
+    std::vector<Lane> lanes;
+    const auto offsetOf = [&](const Json& a) { return c.center + glm::vec2{a.at(0).get<float>(), a.at(1).get<float>()}; };
+    for (const auto& l : paths.value("lanes", Json::array()))
+        lanes.push_back({offsetOf(l.at("from")), offsetOf(l.at("to")), l.value("halfWidth", halfWidth)});
     for (int z = 0; z < c.grid; ++z) for (int x = 0; x < c.grid; ++x) {
         const glm::vec2 d = glm::vec2(x + .5f, z + .5f) - c.center;
         bool path = std::abs(d.x) < plazaHalf && std::abs(d.y) < plazaHalf;
@@ -266,6 +334,13 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
             const auto f = Direction(name);
             const float along = glm::dot(d, f), lateral = glm::dot(d, RightOf(f));
             if (along > 0 && std::abs(lateral) < halfWidth) path = true;
+        }
+        for (const auto& ring : rings)
+            if (std::abs(std::max(std::abs(d.x), std::abs(d.y)) - ring.x) < ring.y) path = true;
+        for (const auto& l : lanes) {
+            const glm::vec2 p{x + .5f, z + .5f}, ab = l.b - l.a;
+            const float t = std::clamp(glm::dot(p - l.a, ab) / std::max(glm::dot(ab, ab), 1e-4f), 0.0f, 1.0f);
+            if (glm::length(p - (l.a + ab * t)) < l.half) path = true;
         }
         const bool plaza = std::abs(d.x) < plazaHalf && std::abs(d.y) < plazaHalf;
         if (path) {
@@ -293,6 +368,10 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
         v.farm.relief.flatRadius = t.value("flatRadius", 0.0f) * c.tileSize;
         v.farm.relief.hillHeight = t.value("hillHeight", 0.0f);
         v.farm.relief.seed = t.value("seed", 1u);
+        for (const auto& f : t.value("flats", Json::array())) {
+            const glm::vec3 w = c.World(offsetOf(f.at("at")));
+            v.farm.relief.flats.push_back({w.x, w.z, std::clamp(f.at("radius").get<float>(), 0.0f, 64.0f) * c.tileSize});
+        }
     }
 
     // Ponds: the ground dips into a basin under a water surface (see Pond in FarmState.h); the tiles
@@ -419,6 +498,50 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
         }
     }
 
+    // 3b. The player's own fields ("plots"): a tile rectangle from "from" to "to" (tiles from the
+    //     center), tilled and ready to sow, ringed by a fence half a tile out with a gate of gateWidth
+    //     tiles in the middle of the "gate" side (north, east, south or west).
+    for (const auto& p : j.value("plots", Json::array())) {
+        const glm::vec2 a = offsetOf(p.at("from")), b = offsetOf(p.at("to"));
+        PlotBounds plot;
+        plot.x = int(std::round(std::min(a.x, b.x))); plot.z = int(std::round(std::min(a.y, b.y)));
+        plot.width = int(std::round(std::abs(b.x - a.x))); plot.height = int(std::round(std::abs(b.y - a.y)));
+        if (plot.width < 1 || plot.height < 1 || !inMap(plot.x, plot.z) || !inMap(plot.x + plot.width - 1, plot.z + plot.height - 1))
+            throw std::runtime_error("A player plot does not fit the map");
+        for (int z = plot.z; z < plot.z + plot.height; ++z) for (int x = plot.x; x < plot.x + plot.width; ++x) {
+            auto& tile = v.farm.tiles[size_t(z) * c.grid + x];
+            if (tile.type != TileType::Grass) continue; // paths and water stay as they are
+            tile.type = TileType::Plot;
+            tile.ApplyDefaults(); // tilled soil color, no grass (setting the type alone kept the grass color)
+        }
+        v.playerPlots.push_back(plot);
+        if (p.contains("label"))
+            v.labels.push_back({{}, p.at("label").get<std::string>(), c.World({plot.x + plot.width * .5f, plot.z + plot.height * .5f})});
+        if (!p.contains("fence")) continue;
+        const auto fenceModel = p.at("fence").get<std::string>();
+        const float gate = p.value("gateWidth", 2.0f);
+        const std::string gateSide = p.value("gate", std::string("south"));
+        const glm::vec2 lo{plot.x - .5f, plot.z - .5f}, hi{plot.x + plot.width + .5f, plot.z + plot.height + .5f};
+        const auto edge = [&](glm::vec2 from, glm::vec2 to) { // tile-space endpoints
+            const glm::vec2 delta = to - from;
+            const float length = glm::length(delta) * c.tileSize;
+            if (length < .01f) return;
+            const int count = std::max(1, int(std::round(length / FenceSegment(j))));
+            for (int k = 0; k < count; ++k)
+                v.props.push_back(c.Make(fenceModel, from + delta * ((k + .5f) / count), YawAlong(delta), length / count));
+        };
+        const auto side = [&](const std::string& name, glm::vec2 from, glm::vec2 to) {
+            if (name != gateSide) { edge(from, to); return; }
+            const glm::vec2 mid = (from + to) * .5f, dir = glm::normalize(to - from);
+            edge(from, mid - dir * (gate * .5f));
+            edge(mid + dir * (gate * .5f), to);
+        };
+        side("north", {lo.x, lo.y}, {hi.x, lo.y});
+        side("south", {lo.x, hi.y}, {hi.x, hi.y});
+        side("west", {lo.x, lo.y}, {lo.x, hi.y});
+        side("east", {hi.x, lo.y}, {hi.x, hi.y});
+    }
+
     // 4. Farmsteads along the paths. Slot i uses path i % P on its right side, ring i / P:
     //    nearest ring first, so every path grows outwards evenly and quadrants never overlap.
     //    Across the path (lateral, in tiles from the path's center line):
@@ -490,7 +613,15 @@ VillageLayout BuildVillage(const std::filesystem::path& file, const std::vector<
     Scatter(c, j.value("scatter", Json::array()), isPath, isWater, v);
 
     // 6. Player starts on a path, looking back at the plaza.
-    if (j.contains("player")) {
+    if (j.contains("player") && j.at("player").contains("at")) { // free placement, looking at "face"
+        const auto& p = j.at("player");
+        const glm::vec2 at = offsetOf(p.at("at"));
+        v.playerStart = c.World(at);
+        if (p.contains("face")) {
+            const glm::vec2 d = offsetOf(p.at("face")) - at;
+            if (glm::length(d) > .01f) v.playerYaw = std::atan2(d.y, d.x) * 180 / Pi;
+        }
+    } else if (j.contains("player")) {
         const auto f = Direction(j.at("player").at("path").get<std::string>());
         v.playerStart = c.World(c.center + f * j.at("player").at("along").get<float>());
         v.playerYaw = std::atan2(-f.y, -f.x) * 180 / Pi;

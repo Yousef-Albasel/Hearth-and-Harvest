@@ -38,6 +38,22 @@ public:
     void Status(const StatusView& view);
     void Hint(const std::string& hint);
     void Trade(const TradeView& view);
+    // The farm tile the player looks at: whose field, the crop, its growth and water (bottom right).
+    struct TileView {
+        std::string title;          // "Pumpkin" / "Tilled soil"
+        std::string owner;          // "Your field", "Mara's farm"
+        std::string state;          // "Growing", "Ripe", "Needs water"...
+        float growth = -1;          // 0..1, -1: no bar
+        std::string growthText;     // "Young plant", "Ripe in 5 h 20 min"
+        float water = -1;           // 0..1, -1: no bar
+        std::string waterText;      // "Dry in 3 h", "Dry"
+        std::string warning;        // "Withers in 4 h without water" ("" = none)
+    };
+    void TilePanel(const TileView& view);
+    // Asleep: the screen dims, the clock races, Space wakes.
+    void SleepOverlay(const std::string& clock, float slept);
+    // A thin outline round the targeted tile, from its four corners on screen.
+    void TileOutline(const glm::vec2 corners[4], float alpha);
     // Applies the frame's typing; Send: say field.text (clear it once the dialogue takes it).
     ChatAction Chat(const ChatView& view, const ui::InputFrame& input);
     // age: seconds since the bubble appeared; fade: 0..1 (distance and time left).
@@ -80,6 +96,7 @@ private:
     void DrawChat(Scene& scene, const ui::InputFrame& input);
     void DrawPromptDebug(Scene& scene);
     void DrawBubbles(Scene& scene, const glm::mat4& viewProjection);
+    void DrawFarmTile(Scene& scene, const glm::mat4& viewProjection);
     void DrawBubble(glm::vec2 anchor, const std::string& name, const std::vector<std::string>& lines,
                     size_t reveal, float alpha, float rise, bool thinking);
 };

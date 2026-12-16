@@ -53,7 +53,9 @@ std::string WorldSerializer::Validate(const WorldSnapshot& s) {
     if(vegetation.generatorVersion!=1 || !Range(vegetation.grassDensity,0,2000) ||
         vegetation.grassDensity*f.gridSize*f.tileSize>1000000 || !Range(vegetation.flowerPatchArea,1,1000000) ||
         vegetation.maxFlowerPatches<0 || vegetation.maxFlowerPatches>80) return "Unsupported foliage generation settings";
-    if(!Range(f.relief.flatRadius,0,10000) || !Range(f.relief.hillHeight,0,100) || f.relief.ponds.size()>64) return "Invalid terrain relief";
+    if(!Range(f.relief.flatRadius,0,10000) || !Range(f.relief.hillHeight,0,100) || f.relief.ponds.size()>64 || f.relief.flats.size()>16) return "Invalid terrain relief";
+    for(const auto& fl:f.relief.flats)
+        if(!Range(fl.z,0,1000) || !Range(fl.x,-10000,10000) || !Range(fl.y,-10000,10000)) return "Invalid flat ground";
     for(const auto& p:f.relief.ponds)
         if(!Range(p.radius,.5f,100) || !Range(p.center.x,-10000,10000) || !Range(p.center.y,-10000,10000)) return "Invalid pond";
     for(size_t i=0;i<f.tiles.size();++i) {
@@ -133,7 +135,8 @@ std::string WorldSerializer::Encode(const WorldSnapshot& s) {
             {"foliage",{{"generatorVersion",v.generatorVersion},{"grassSeed",v.grassSeed},{"flowerSeed",v.flowerSeed},
                 {"grassDensity",v.grassDensity},{"flowerPatchArea",v.flowerPatchArea},{"maxFlowerPatches",v.maxFlowerPatches}}},
             {"relief",{{"flatRadius",f.relief.flatRadius},{"hillHeight",f.relief.hillHeight},{"seed",f.relief.seed},
-                {"ponds",[&] { Json a=Json::array(); for(const auto& p:f.relief.ponds) a.push_back({p.center.x,p.center.y,p.radius}); return a; }()}}},
+                {"ponds",[&] { Json a=Json::array(); for(const auto& p:f.relief.ponds) a.push_back({p.center.x,p.center.y,p.radius}); return a; }()},
+                {"flats",[&] { Json a=Json::array(); for(const auto& fl:f.relief.flats) a.push_back({fl.x,fl.y,fl.z}); return a; }()}}},
             {"tiles",std::move(tiles)}}},
         {"npcs",std::move(npcs)},
         {"player",{{"id",s.player.id},{"position",Vec(s.player.position)},
@@ -173,6 +176,8 @@ ReadResult WorldSerializer::Decode(std::string_view text) {
             f.relief.seed=Seed(rj.at("seed"));
             for(const auto& p:rj.value("ponds",Json::array()))
                 f.relief.ponds.push_back({{p.at(0).get<float>(),p.at(1).get<float>()},p.at(2).get<float>()});
+            for(const auto& fl:rj.value("flats",Json::array()))
+                f.relief.flats.push_back({fl.at(0).get<float>(),fl.at(1).get<float>(),fl.at(2).get<float>()});
         }
         const auto& tiles=fj.at("tiles");
         if(f.gridSize<4 || f.gridSize>128 || !tiles.is_array() || tiles.size()!=size_t(f.gridSize)*f.gridSize)

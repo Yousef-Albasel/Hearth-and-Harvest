@@ -23,6 +23,8 @@ public:
                 float time);
     
     void SetGrassDensity(float d);
+    // Areas with no grass or flowers (house floors): centre x, z and half extents, each turned by its yaw.
+    void SetClearings(const std::vector<glm::vec4>& areas, const std::vector<float>& yaws);
     GrassManager* GetGrassManager() { return grassManager; }
     const GrassManager* GetGrassManager() const { return grassManager; }
 
@@ -38,6 +40,7 @@ private:
         glm::mat4 transform;
         float radius = 0;
         bool visible = true;
+        bool cleared = false; // inside a clearing (a house floor)
     };
     void InitFlowers(Terrain* terrain, const FoliageSettings& settings);
     void GenerateFlowers(Terrain* terrain, const FoliageSettings& settings);
@@ -45,5 +48,8 @@ private:
     std::vector<FlowerInstance> flowers;
     std::unique_ptr<Shader> flowerShader;
     GrassManager* grassManager = nullptr;
+    std::vector<glm::vec4> clearings;
+    std::vector<float> clearingYaws;
+    void ApplyClearingsToFlowers();
     Shader* grassShader = nullptr;
 };
